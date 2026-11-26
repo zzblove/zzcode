@@ -379,6 +379,49 @@ describe("usage pricing", () => {
     expect(lookupRate(table, "example-model")).toBeNull();
   });
 
+  it("estimates group model usage using an unambiguous base rate", () => {
+    const table = parseRateTable({
+      "openai/example-model": rate(2e-6, 0.5e-6),
+      "group/example-model:low": rate(3e-6),
+      "vendor-a/ambiguous-model": rate(1e-6),
+      "vendor-b/ambiguous-model": rate(2e-6),
+    });
+
+    expect(lookupRate(table, " Group/Example-Model:MAX ")).toBe(lookupRate(table, "example-model"));
+    expect(lookupRate(table, "group/example-model")).toBe(lookupRate(table, "example-model"));
+    expect(lookupRate(table, "group/example-model:low")?.inputCostPerToken).toBe(3e-6);
+    expect(lookupRate(table, "group/example-model:free")).toBeNull();
+    expect(lookupRate(table, "vendor/example-model:max")).toBeNull();
+    expect(lookupRate(table, "group/ambiguous-model:max")).toBeNull();
+  });
+
+  it("estimates DeepSeek V4.1 Flash group aliases from DeepSeek's API rate", () => {
+    const model = "group/deepseek-v4-1-flash:max";
+    const table = parseRateTable({
+      "deepseek/deepseek-flash": rate(2e-6, 0.5e-6),
+      "deepseek-flash": rate(4e-6),
+      "vendor-a/deepseek-v4.1-flash": rate(1e-6),
+      "vendor-b/deepseek-v4.1-flash": rate(3e-6),
+    });
+
+    expect(lookupRate(table, "group/deepseek-v4.1-flash:max")).toBe(
+      lookupRate(table, "deepseek/deepseek-flash"),
+    );
+    expect(priceUsage(table, record(model))).toMatchObject({
+      costSource: "modelPriced",
+      costUsd: 14.5,
+    });
+    expect(cacheSavingsUsd(table, record(model))).toBeCloseTo(1.5);
+    expect(priceUsage(table, record(model, 7))).toMatchObject({
+      costSource: "providerReported",
+      costUsd: 7,
+    });
+    const overrides = createOverrideRateTable({
+      [model]: { inputCostPerMillionTokens: 1, outputCostPerMillionTokens: 2 },
+    });
+    expect(priceUsage(table, record(model, 7), overrides).costUsd).toBe(5);
+  });
+
   it("prices a bare name at the model maker's rate when a reseller marks it up", () => {
     const reseller = { "kyma/gemini-4-argon": rate(5.4e-6) };
     const makers = {

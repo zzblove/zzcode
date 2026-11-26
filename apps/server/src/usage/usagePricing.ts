@@ -299,6 +299,15 @@ const UNPRICEABLE_MODELS = new Set([
   "fable",
 ]);
 
+const GROUP_MODEL_ID =
+  /^group\/([a-z0-9][a-z0-9._-]*)(?::(?:none|minimal|low|medium|high|xhigh|max))?$/;
+
+// DeepSeek publishes prices for V4.1 Flash under its API ID, deepseek-flash.
+const GROUP_PUBLIC_RATE_ALIASES = new Map([
+  ["deepseek-v4-1-flash", "deepseek/deepseek-flash"],
+  ["deepseek-v4.1-flash", "deepseek/deepseek-flash"],
+]);
+
 // Immutable tables permit caching rates across twice-per-record pricing lookups.
 const resolvedRates = new WeakMap<RateTable, Map<string, ModelRate | null>>();
 
@@ -328,7 +337,18 @@ function resolveRate(table: RateTable, model: string): ModelRate | null {
   const key = stripVariantSuffix(normalizeRateKey(model));
   const bareName = bareModelName(key);
   if (bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName)) return null;
-  return table.get(key) ?? null;
+  const exact = table.get(key);
+  if (exact !== undefined) return exact;
+
+  const groupModel = GROUP_MODEL_ID.exec(key)?.[1];
+  if (groupModel === undefined) return null;
+  const base = lookupRate(table, groupModel);
+  if (base !== null) return base;
+
+  const apiModel = GROUP_PUBLIC_RATE_ALIASES.get(groupModel);
+  return apiModel === undefined
+    ? null
+    : (table.get(apiModel) ?? table.get(bareModelName(apiModel)) ?? null);
 }
 
 export type PricedRecord = Pick<
