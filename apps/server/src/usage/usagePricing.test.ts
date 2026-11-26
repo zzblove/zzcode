@@ -422,6 +422,59 @@ describe("usage pricing", () => {
     expect(priceUsage(table, record(model, 7), overrides).costUsd).toBe(5);
   });
 
+  it.each([
+    ["glm-5.3", "zai"],
+    ["glm-5.3-flash", "zai"],
+    ["kimi-k3", "moonshot"],
+    ["kimi-k3.1-pro", "moonshot"],
+    ["minimax-m3", "minimax"],
+    ["minimax-m3.1-flash", "minimax"],
+    ["mimo-v2.6-flash", "xiaomi_mimo"],
+    ["mimo-v2.6-pro", "xiaomi_mimo"],
+    ["qwen3.8-flash", "dashscope"],
+    ["qwen3.8-max", "dashscope"],
+  ])(
+    "estimates group usage for %s using the %s API rate when catalog rates disagree",
+    (model, vendor) => {
+      const apiModel = `${vendor}/${model}`;
+      const table = parseRateTable({
+        [apiModel]: rate(2e-6, 0.5e-6),
+        [`reseller/${model}`]: rate(3e-6),
+      });
+      const publicRate = lookupRate(table, apiModel);
+
+      expect(lookupRate(table, model)).toBeNull();
+      expect(lookupRate(table, `group/${model}:max`)).toBe(publicRate);
+      expect(lookupRate(table, `group/${model.replaceAll(".", "-")}:xhigh`)).toBe(publicRate);
+    },
+  );
+
+  it("keeps automatic routes and separate model variants unpriced without their own rates", () => {
+    const table = parseRateTable({
+      "dashscope/qwen3.8-flash": rate(2e-6),
+      "zai/glm-5.3": rate(1e-6),
+    });
+
+    for (const model of [
+      "group/auto-qwen3-8-flash:xhigh",
+      "group/qwen3.8-flash-next:max",
+      "group/auto-glm-5-3:max",
+      "group/glm-5.4",
+    ]) {
+      expect(priceUsage(table, record(model)).costSource).toBe("unpriced");
+    }
+  });
+
+  it("prefers the known API rate over an incidental bare alias for the dashed spelling", () => {
+    const table = parseRateTable({
+      "zai/glm-5.3": rate(1e-6, 2e-7),
+      "reseller/glm-5-3": rate(1e-6),
+    });
+
+    expect(lookupRate(table, "glm-5-3")?.cacheReadCostPerToken).toBe(1e-6);
+    expect(lookupRate(table, "group/glm-5-3:max")).toBe(lookupRate(table, "zai/glm-5.3"));
+  });
+
   it("prices a bare name at the model maker's rate when a reseller marks it up", () => {
     const reseller = { "kyma/gemini-4-argon": rate(5.4e-6) };
     const makers = {

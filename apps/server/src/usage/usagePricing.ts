@@ -302,10 +302,19 @@ const UNPRICEABLE_MODELS = new Set([
 const GROUP_MODEL_ID =
   /^group\/([a-z0-9][a-z0-9._-]*)(?::(?:none|minimal|low|medium|high|xhigh|max))?$/;
 
-// DeepSeek publishes prices for V4.1 Flash under its API ID, deepseek-flash.
+// Use public API rates for known group IDs, with version dots normalized to hyphens.
 const GROUP_PUBLIC_RATE_ALIASES = new Map([
   ["deepseek-v4-1-flash", "deepseek/deepseek-flash"],
-  ["deepseek-v4.1-flash", "deepseek/deepseek-flash"],
+  ["glm-5-3", "zai/glm-5.3"],
+  ["glm-5-3-flash", "zai/glm-5.3-flash"],
+  ["kimi-k3", "moonshot/kimi-k3"],
+  ["kimi-k3-1-pro", "moonshot/kimi-k3.1-pro"],
+  ["minimax-m3", "minimax/minimax-m3"],
+  ["minimax-m3-1-flash", "minimax/minimax-m3.1-flash"],
+  ["mimo-v2-6-flash", "xiaomi_mimo/mimo-v2.6-flash"],
+  ["mimo-v2-6-pro", "xiaomi_mimo/mimo-v2.6-pro"],
+  ["qwen3-8-flash", "dashscope/qwen3.8-flash"],
+  ["qwen3-8-max", "dashscope/qwen3.8-max"],
 ]);
 
 // Immutable tables permit caching rates across twice-per-record pricing lookups.
@@ -342,13 +351,13 @@ function resolveRate(table: RateTable, model: string): ModelRate | null {
 
   const groupModel = GROUP_MODEL_ID.exec(key)?.[1];
   if (groupModel === undefined) return null;
-  const base = lookupRate(table, groupModel);
-  if (base !== null) return base;
 
-  const apiModel = GROUP_PUBLIC_RATE_ALIASES.get(groupModel);
-  return apiModel === undefined
-    ? null
-    : (table.get(apiModel) ?? table.get(bareModelName(apiModel)) ?? null);
+  const apiModel = GROUP_PUBLIC_RATE_ALIASES.get(groupModel.replaceAll(".", "-"));
+  const publicRate =
+    apiModel === undefined
+      ? undefined
+      : (table.get(apiModel) ?? table.get(bareModelName(apiModel)));
+  return publicRate ?? lookupRate(table, groupModel);
 }
 
 export type PricedRecord = Pick<
