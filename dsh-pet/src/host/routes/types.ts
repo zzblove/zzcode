@@ -6,6 +6,7 @@
  * 不负责生命周期：store 的创建与销毁归 `apply`，路由只调用。
  * @module dsh-pet/src/host/routes/types
  */
+import type { BalanceSuccess } from '../balance/types.ts';
 import type { ChatMemoryMessage } from '../chat.ts';
 import type { MemoryCatalog } from '../chat-memory-provider.ts';
 import type { ConfigPaths } from '../config.ts';
@@ -117,6 +118,14 @@ export interface PetRouteDeps {
   readonly petConfigDir: string;
   /** 把最新工作状态写进轮询快照。 */
   readonly publishWorkStatus: () => void;
+  /** 设置外部工作状态关联的可跳转会话 id。 */
+  readonly setExternalSessionId?: (sessionId: string | null) => void;
+  /** 读取外部工作状态当前关联的会话 id。 */
+  readonly getExternalSessionId?: () => string | null;
+  /** 取消外部终态工作状态的 10s 自动清理定时器。 */
+  readonly cancelExternalTerminalCleanup?: () => void;
+  /** 排期外部终态工作状态在 10s 后自动清空回空闲。 */
+  readonly scheduleExternalTerminalCleanup?: (timeoutMs?: number) => void;
   /** 推进外部写入序号并返回新值（前端据此判断是否新的一拍）。 */
   readonly nextExternalWorkSeq: () => number;
   /** 表情包目录链（与 /thumb 同一套归属语义）。 */
@@ -131,6 +140,11 @@ export interface PetRouteDeps {
   readonly memesUserRoot: string;
   /** 刷新余额（manual 表示用户主动触发；petId 表示这次只让该宠物显示，缺省不写归属）。 */
   readonly refreshBalance: (manual?: boolean, petId?: string) => Promise<void>;
+  /** 写入外部推送的余额/配额快照（供 T3 Code 等宿主调用）。 */
+  readonly pushBalance?: (
+    snapshot: BalanceSuccess,
+    opts?: { readonly manual?: boolean; readonly petId?: string },
+  ) => void;
   /** 查此刻的环境（城市 + 天气）；fresh 为真时跳过缓存强制重查。 */
   readonly environment: (opts?: { fresh?: boolean; city?: string }) => Promise<EnvironmentFacts>;
   /** 生成一条碎碎念；image 给了就用这张图（需在池内），缺省 = 按配置随机抽一张或纯文本。

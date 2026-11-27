@@ -255,6 +255,14 @@ paths:
                   oneOf:
                     - type: string
                     - type: "null"
+                sessionId:
+                  description: |
+                    可选：关联的外部可跳转会话标识（最多 128 字符，不可为 `unknown`）。
+                    传入非空值时 `sections.workStatus.data.sessionId` 会透传该值使气泡可点击；
+                    `null` / 空串 = 清空，省略 = 保留上一次。
+                  oneOf:
+                    - type: string
+                    - type: "null"
       responses:
         "200":
           description: |
@@ -338,6 +346,44 @@ paths:
                 $ref: "#/components/schemas/OkResponse"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+
+  /dsh-pet-7340/balance/push:
+    post:
+      tags: [Action]
+      operationId: pushBalance
+      summary: 从外部宿主推送余额或配额快照
+      description: |
+        供外部宿主（如 T3 Code Desktop）把账号订阅配额或自定义气泡树直接推送到 `sections.balance`；
+        推送后的快照也会被缓存在进程内，在原生服务商返回 `unsupported` 时由 `POST /balance` 重放。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: 推送被接受（或校验失败时返回 `bad-request`）
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OkResponse"
+                  - $ref: "#/components/schemas/FailureResponse"
+        "400":
+          description: "请求体不是合法 JSON（`reason: invalid-json`）。"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          description: "请求体超过 32 KiB（`reason: payload-too-large`）。"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureResponse"
 
   /dsh-pet-7340/environment:
     post:

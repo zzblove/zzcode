@@ -10,6 +10,9 @@ import type { HostSetup } from './setup.ts';
 /** 工作状态桥的输入：轮询快照、工作状态 store，以及判定「外部槽」用的哨兵会话 id。 */
 export type WorkStatusBridgeInput = Pick<HostSetup, 'state' | 'workStatus' | 'EXTERNAL_WORK_SESSION'>;
 
+/** 终态外部工作状态的自动清理延迟（ms）：10s 后与气泡收起同步清空外部槽，避免残留高优先级终态。 */
+const EXTERNAL_TERMINAL_KEEP_MS = 10_000;
+
 /**
  * 创建工作状态桥。
  */
@@ -28,10 +31,32 @@ export function createWorkStatusBridge(deps: WorkStatusBridgeInput) {
 
   let workFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** 外部写入附带的可跳转会话 id（如 T3 Code 的 t3:<envId>::<threadId>）；null 表示气泡不可点。 */
+  let externalSessionId: string | null = null;
+
+  /** 外部终态（success / error）10s 自动清槽定时器。 */
+  let externalTerminalTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const setExternalSessionId = (sessionId: string | null): void => {
+    externalSessionId = sessionId;
+  };
+
+  const getExternalSessionId = (): string | null => externalSessionId;
+
+  const cancelExternalTerminalCleanup = (): void => {
+    if (externalTerminalTimer !== null) {
+      clearTimeout(externalTerminalTimer);
+      externalTerminalTimer = null;
+    }
+  };
+
   const publishWorkStatus = (): void => {
     const snap = workStatus.snapshot();
+    // 外部槽若有绑定 externalSessionId（如 T3 Code 传入），透传给前端使气泡可点击；否则写 null。
+    const sessionId =
+      snap.sessionId === null ? null : snap.sessionId === EXTERNAL_WORK_SESSION ? externalSessionId : snap.sessionId;
     // 会话也算内容：同档同文案换了会话，页面必须知道，否则点气泡会跳到上一条会话。
-    const key = String(snap.state) + '\u0000' + String(snap.task) + '\u0000' + String(snap.sessionId ?? '');
+    const key = String(snap.state) + '\u0000' + String(snap.task) + '\u0000' + String(sessionId ?? '');
     if (key === publishedWork) return;
     // 抖动判定：只压 working → result 这一个方向（同档只换文案不算抖动，照常立即写；
     // 反向 result → working 立即写）
@@ -53,9 +78,19 @@ export function createWorkStatusBridge(deps: WorkStatusBridgeInput) {
     publishedWork = key;
     publishedState = snap.state;
     publishedWorkAt = Date.now();
-    // 外部槽（`api`）不是真实 DSH 会话：这里写成 null，客户端才不会把气泡做成一个点了没反应的入口。
-    const sessionId = snap.sessionId === null || snap.sessionId === EXTERNAL_WORK_SESSION ? null : snap.sessionId;
     state.writeSection('workStatus', { state: snap.state, task: snap.task, sessionId });
+  };
+
+  const scheduleExternalTerminalCleanup = (timeoutMs = EXTERNAL_TERMINAL_KEEP_MS): void => {
+    cancelExternalTerminalCleanup();
+    externalTerminalTimer = setTimeout(() => {
+      externalTerminalTimer = null;
+      const externalState = workStatus.stateOf(EXTERNAL_WORK_SESSION);
+      if (externalState === 'success' || externalState === 'error') {
+        externalSessionId = null;
+        if (workStatus.clear(EXTERNAL_WORK_SESSION)) publishWorkStatus();
+      }
+    }, timeoutMs);
   };
 
   /** 停掉挂起的补写定时器（插件卸载时调用）。 */
@@ -64,8 +99,16 @@ export function createWorkStatusBridge(deps: WorkStatusBridgeInput) {
       clearTimeout(workFlushTimer);
       workFlushTimer = null;
     }
+    cancelExternalTerminalCleanup();
   };
-  return { publishWorkStatus, stopWorkStatusFlush };
+  return {
+    publishWorkStatus,
+    stopWorkStatusFlush,
+    setExternalSessionId,
+    getExternalSessionId,
+    cancelExternalTerminalCleanup,
+    scheduleExternalTerminalCleanup,
+  };
 }
 /** 工作状态桥的产出（供下游工厂按需 Pick）。 */
 export type WorkStatusBridge = ReturnType<typeof createWorkStatusBridge>;

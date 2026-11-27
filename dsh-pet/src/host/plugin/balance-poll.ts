@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGE_ROOT } from '../paths.ts';
 import { queryBalance } from '../balance/index.ts';
+import type { BalanceSuccess } from '../balance/types.ts';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { clampPeriodSec } from './period.ts';
 import type { ChatMemory } from './chat-memory.ts';
@@ -62,6 +63,30 @@ export function createBalancePoll(deps: BalancePollInput) {
     return { version, locale: 'zh-CN', timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 };
   };
 
+  /** 最近一次外部推送（如 T3 Code 订阅配额）的余额快照：原生余额不支持时用于重放。 */
+  let pushedBalance: BalanceSuccess | null = null;
+
+  /**
+   * 写入外部推送的余额快照，供 /state 渲染，并在原生查询 unsupported 时于手动「查看余额」重放。
+   */
+  const pushBalance = (
+    snapshot: BalanceSuccess,
+    opts?: { readonly manual?: boolean; readonly petId?: string },
+  ): void => {
+    pushedBalance = snapshot;
+    const manual = opts?.manual === true;
+    const petId = opts?.petId;
+    state.writeSection('balance', {
+      ...snapshot,
+      ...(manual ? { manual: true as const } : {}),
+      ...(petId === undefined ? {} : { petId }),
+    });
+    log.info(
+      `[dsh-pet] 收到外部余额推送 provider=${snapshot.provider}（${snapshot.shape}` +
+        `${petId === undefined ? '' : ' pet=' + petId}）`,
+    );
+  };
+
   /**
    * 刷新余额并写入轮询状态：host 侧唯一的余额查询点，两端从 /state 读同一份结果。
    * 失败也写进状态（reason 区分 unsupported / credential-missing / fetch-error）：余额不可用要弹
@@ -102,6 +127,11 @@ export function createBalancePoll(deps: BalancePollInput) {
           return account.getBalance(accountClientMetadata());
         },
       );
+      if (!result.ok && result.reason === 'unsupported' && pushedBalance !== null) {
+        state.writeSection('balance', mark(pushedBalance));
+        log.info(`[dsh-pet] 余额刷新复用推送快照 provider=${pushedBalance.provider}（${pushedBalance.shape}）`);
+        return;
+      }
       state.writeSection('balance', mark(result));
       // 失败也写 S（前端弹文字说明），日志同样留一条：否则「查了、失败了」与「根本没查」
       // 在文件里长得一模一样。成功用 info，失败用 warn（亮度不同，扫一眼就能分辨）。
@@ -145,7 +175,15 @@ export function createBalancePoll(deps: BalancePollInput) {
     const n = String(pet.name ?? '').trim();
     return n || String(pet.id ?? '');
   };
-  return { effectivePetList, balancePeriodSec, whisperPeriodSec, refreshBalance, resolveActivePetId, petDisplayName };
+  return {
+    effectivePetList,
+    balancePeriodSec,
+    whisperPeriodSec,
+    pushBalance,
+    refreshBalance,
+    resolveActivePetId,
+    petDisplayName,
+  };
 }
 /** 余额与周期的产出（供下游工厂按需 Pick）。 */
 export type BalancePoll = ReturnType<typeof createBalancePoll>;

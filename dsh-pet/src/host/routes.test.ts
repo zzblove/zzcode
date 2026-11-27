@@ -855,6 +855,54 @@ describe('/work-status —— 外部写入工作状态', () => {
     );
     assert.equal(big.status, 413);
   });
+
+  test('支持附带可跳转 sessionId，支持清空并在同状态同文案切换 sessionId 时更新快照', async () => {
+    const r1 = await call(
+      '/dsh-pet-7340/work-status',
+      'POST',
+      JSON.stringify({ state: 'working', task: '正在分析', sessionId: 't3:local::thread-1' }),
+    );
+    assert.equal(r1.status, 200);
+    assert.deepEqual(JSON.parse(r1.body), {
+      state: 'working',
+      task: '正在分析',
+      sessionId: 't3:local::thread-1',
+    });
+    assert.deepEqual((await work()).sections.workStatus.data, {
+      state: 'working',
+      task: '正在分析',
+      sessionId: 't3:local::thread-1',
+    });
+
+    const r2 = await call(
+      '/dsh-pet-7340/work-status',
+      'POST',
+      JSON.stringify({ state: 'working', task: '正在分析', sessionId: 't3:local::thread-2' }),
+    );
+    assert.equal(r2.status, 200);
+    assert.deepEqual((await work()).sections.workStatus.data, {
+      state: 'working',
+      task: '正在分析',
+      sessionId: 't3:local::thread-2',
+    });
+
+    const bad = await call(
+      '/dsh-pet-7340/work-status',
+      'POST',
+      JSON.stringify({ state: 'working', sessionId: 'unknown' }),
+    );
+    assert.equal((JSON.parse(bad.body) as { reason: string }).reason, 'bad-request');
+
+    const cleared = await call('/dsh-pet-7340/work-status', 'POST', JSON.stringify({ state: 'working', sessionId: null }));
+    assert.deepEqual(JSON.parse(cleared.body), { state: 'working', task: '正在分析' });
+    assert.deepEqual((await work()).sections.workStatus.data, {
+      state: 'working',
+      task: '正在分析',
+      sessionId: null,
+    });
+
+    await call('/dsh-pet-7340/work-status', 'DELETE');
+  });
 });
 
 describe('对外 Cordis 服务 —— 第三方注册余额查询', () => {
@@ -962,5 +1010,42 @@ describe('/todos —— 待办清单的完整往返', () => {
       false,
       '删除后不得再出现在清单里',
     );
+  });
+});
+
+describe('/balance/push —— 外部推送配额并支持 unsupported 时重放', () => {
+  test('推送 custom 双页配额写入 sections.balance，且 POST /balance 在原生不支持时重放缓存快照', async () => {
+    const pushed = {
+      ok: true,
+      provider: 't3-code',
+      shape: 'custom',
+      data: {
+        percent: 62,
+        views: [
+          { tag: 'div', children: [{ tag: 'span', text: 'Codex · 5h 余量 62%' }] },
+          { tag: 'div', children: [{ tag: 'span', text: 'Codex · 周限余量 80%' }] },
+        ],
+      },
+    };
+    const pushRes = await call('/dsh-pet-7340/balance/push', 'POST', JSON.stringify(pushed));
+    assert.equal(pushRes.status, 200);
+    assert.deepEqual(JSON.parse(pushRes.body), { ok: true });
+
+    const state1 = JSON.parse((await call('/dsh-pet-7340/state')).body) as {
+      sections: { balance: { data: Record<string, unknown> } };
+    };
+    assert.equal(state1.sections.balance.data.provider, 't3-code');
+    assert.equal(state1.sections.balance.data.shape, 'custom');
+
+    const refreshRes = await call('/dsh-pet-7340/balance', 'POST');
+    assert.equal(refreshRes.status, 200);
+    assert.deepEqual(JSON.parse(refreshRes.body), { ok: true });
+
+    const state2 = JSON.parse((await call('/dsh-pet-7340/state')).body) as {
+      sections: { balance: { data: Record<string, unknown> } };
+    };
+    assert.equal(state2.sections.balance.data.provider, 't3-code');
+    assert.equal(state2.sections.balance.data.shape, 'custom');
+    assert.equal(state2.sections.balance.data.manual, true);
   });
 });

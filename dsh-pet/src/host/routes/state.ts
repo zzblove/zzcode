@@ -11,9 +11,23 @@ import { HOST_WORK_STATUS_STATES, TASK_TEXT_MAX, type HostWorkStatusState } from
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult, payloadTooLarge } from './result.ts';
 
+const MAX_SESSION_ID_CHARS = 128;
+const UNKNOWN_SESSION_ID = 'unknown';
+
 /** 轮询状态领域：未命中返回 undefined，命中返回应答。 */
 export async function handleStateRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
-  const { EXTERNAL_WORK_SESSION, ctx, nextExternalWorkSeq, publishWorkStatus, state, workStatus } = deps;
+  const {
+    EXTERNAL_WORK_SESSION,
+    cancelExternalTerminalCleanup,
+    ctx,
+    getExternalSessionId,
+    nextExternalWorkSeq,
+    publishWorkStatus,
+    scheduleExternalTerminalCleanup,
+    setExternalSessionId,
+    state,
+    workStatus,
+  } = deps;
   const { body, method, rest, signal, url } = input;
 
   // 可选模型清单（设置页「AI 模型」下拉框数据源）：与 DSH 模型选择器同源，都来自宿主 llm 服务。
@@ -109,6 +123,8 @@ export async function handleStateRoutes(deps: PetRouteDeps, input: RouteInput): 
   // 外部槽与会话一起参与现有优先级（waiting > error > success > working > thinking > result）。
   if (rest === 'work-status') {
     if (method === 'DELETE') {
+      cancelExternalTerminalCleanup?.();
+      setExternalSessionId?.(null);
       if (workStatus.clear(EXTERNAL_WORK_SESSION)) publishWorkStatus();
       return { kind: 'text', status: 204, body: '' };
     }
@@ -121,7 +137,7 @@ export async function handleStateRoutes(deps: PetRouteDeps, input: RouteInput): 
       return invalidJson();
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return invalidJson();
-    const payload = parsed as { state?: unknown; task?: unknown };
+    const payload = parsed as { state?: unknown; task?: unknown; sessionId?: unknown };
     const state = payload.state;
     if (typeof state !== 'string' || !(HOST_WORK_STATUS_STATES as readonly string[]).includes(state))
       return failResult('bad-request', `state 必须是 ${HOST_WORK_STATUS_STATES.join(' / ')} 之一`);
@@ -142,12 +158,36 @@ export async function handleStateRoutes(deps: PetRouteDeps, input: RouteInput): 
         return failResult('bad-request', 'invalid task');
       }
     }
+    let sessionId: string | null | undefined;
+    if (Object.prototype.hasOwnProperty.call(payload, 'sessionId')) {
+      if (payload.sessionId === null) {
+        sessionId = null;
+      } else if (typeof payload.sessionId === 'string') {
+        const trimmed = payload.sessionId.trim();
+        if (trimmed === '') {
+          sessionId = null;
+        } else if (trimmed === UNKNOWN_SESSION_ID || trimmed.length > MAX_SESSION_ID_CHARS) {
+          return failResult('bad-request', `invalid sessionId (max ${MAX_SESSION_ID_CHARS} chars)`);
+        } else {
+          sessionId = trimmed;
+        }
+      } else {
+        return failResult('bad-request', 'invalid sessionId');
+      }
+    }
+    cancelExternalTerminalCleanup?.();
+    if (sessionId !== undefined) setExternalSessionId?.(sessionId);
     workStatus.setState(EXTERNAL_WORK_SESSION, state as HostWorkStatusState, nextExternalWorkSeq());
     if (task !== undefined) workStatus.setTask(EXTERNAL_WORK_SESSION, task);
     publishWorkStatus();
+    if (state === 'success' || state === 'error') {
+      scheduleExternalTerminalCleanup?.();
+    }
+    const activeSessionId = getExternalSessionId?.() ?? null;
     return okResult({
       state: workStatus.stateOf(EXTERNAL_WORK_SESSION) ?? state,
       task: workStatus.taskOf(EXTERNAL_WORK_SESSION),
+      ...(activeSessionId !== null ? { sessionId: activeSessionId } : {}),
     });
   }
 

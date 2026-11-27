@@ -109,3 +109,43 @@ describe('/balance —— 带 pet：只让该宠物显示', () => {
     assert.deepEqual(calls, []);
   });
 });
+
+describe('/balance/push —— 外部配额推送校验', () => {
+  const push = (rawBody?: string, query = '', method = 'POST'): RouteInput => ({
+    url: new URL('http://127.0.0.1/dsh-pet-7340/balance/push' + query),
+    rest: 'balance/push',
+    method,
+    body: rawBody,
+  });
+
+  test('非 POST → 405；坏 JSON → 400；超大正文 → 413', async () => {
+    const { deps } = makeDeps();
+    assert.equal(((await handleBalanceRoutes(deps, push(undefined, '', 'GET'))) as { status: number }).status, 405);
+    assert.equal(((await handleBalanceRoutes(deps, push('{'))) as { status: number }).status, 400);
+    assert.equal(((await handleBalanceRoutes(deps, push('x'.repeat(33 * 1024)))) as { status: number }).status, 413);
+  });
+
+  test('非法快照结构 → bad-request；合法 custom 快照写入 pushBalance', async () => {
+    const pushed: unknown[] = [];
+    const { deps } = makeDeps({
+      pushBalance: (snapshot, opts) => pushed.push({ snapshot, opts }),
+    });
+    assert.equal(body(await handleBalanceRoutes(deps, push(JSON.stringify({ ok: false })))).reason, 'bad-request');
+    assert.equal(
+      body(await handleBalanceRoutes(deps, push(JSON.stringify({ ok: true, provider: 't3', shape: 'custom', data: { views: [] } })))).reason,
+      'bad-request',
+    );
+    const valid = {
+      ok: true,
+      provider: 't3-code',
+      shape: 'custom',
+      data: {
+        percent: 45,
+        views: [{ tag: 'div', children: [{ tag: 'span', text: '5h 45%' }] }],
+      },
+    };
+    const ok = body(await handleBalanceRoutes(deps, push(JSON.stringify(valid), '?manual=1')));
+    assert.deepEqual(ok, { ok: true });
+    assert.equal(pushed.length, 1);
+  });
+});
