@@ -23,6 +23,7 @@ import type {
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { PET_FOCUS_THREAD_CHANNEL, PET_STATE_CHANGE_CHANNEL } from "../ipc/channels.ts";
@@ -318,6 +319,7 @@ const make = Effect.gen(function* () {
           ...process.env,
           ELECTRON_RUN_AS_NODE: "1",
           DSH_HOME: dshHome,
+          DSH_PET_DESKTOP_OPEN_URL: `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://open`,
         },
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
