@@ -47,4 +47,51 @@ describe("resolveComposerControlsOwnership", () => {
     });
     expect(result.accessDisplay).toBe("icon");
   });
+
+  it("overflows permissions before the effort slider and transfers composer.effort ownership cleanly", () => {
+    const visibleBoth = resolveComposerControlsOwnership({
+      matchesDefault: false,
+      collapsed: false,
+      hasEffortBlock: true,
+      measuredHiddenBlockCount: 0,
+    });
+    expect(visibleBoth).toMatchObject({
+      hiddenBlockIds: [],
+      effortChipVisible: true,
+      overflowShowsEffort: false,
+      overflowShowsPermissions: false,
+      pickerOwnsEffortShortcut: false,
+      pickerOwnsModeShortcut: false,
+    });
+
+    const modeOverflowed = resolveComposerControlsOwnership({
+      matchesDefault: false,
+      collapsed: false,
+      hasEffortBlock: true,
+      measuredHiddenBlockCount: 1,
+    });
+    expect(modeOverflowed).toMatchObject({
+      hiddenBlockIds: ["mode"],
+      effortChipVisible: true,
+      overflowShowsEffort: false,
+      overflowShowsPermissions: true,
+      pickerOwnsEffortShortcut: false,
+      pickerOwnsModeShortcut: false,
+    });
+
+    const bothOverflowed = resolveComposerControlsOwnership({
+      matchesDefault: false,
+      collapsed: false,
+      hasEffortBlock: true,
+      measuredHiddenBlockCount: 2,
+    });
+    expect(bothOverflowed).toMatchObject({
+      hiddenBlockIds: ["effort", "mode"],
+      effortChipVisible: false,
+      overflowShowsEffort: true,
+      overflowShowsPermissions: true,
+      pickerOwnsEffortShortcut: true,
+      pickerOwnsModeShortcut: false,
+    });
+  });
 });

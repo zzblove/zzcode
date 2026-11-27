@@ -57,7 +57,7 @@ function splitSpeed(
   };
 }
 
-type ColumnControl =
+export type ComposerReasoningControl =
   | { kind: "select"; descriptor: SelectDescriptor }
   | { kind: "boolean"; descriptor: BooleanDescriptor };
 
@@ -70,12 +70,19 @@ function columnControls(
   toggles: ReadonlyArray<BooleanDescriptor>,
 ) {
   const { columnSelects, columnToggles } = splitSpeed(selects, toggles);
-  const controls: ReadonlyArray<ColumnControl> = [
+  const controls: ReadonlyArray<ComposerReasoningControl> = [
     ...columnSelects.map((descriptor) => ({ kind: "select" as const, descriptor })),
     ...columnToggles.map((descriptor) => ({ kind: "boolean" as const, descriptor })),
   ];
   const effort = controls.find((control) => isReasoningControl(control.descriptor)) ?? null;
   return { effort, others: controls.filter((control) => control !== effort) };
+}
+
+export function resolveComposerReasoningControl(
+  selects: ReadonlyArray<SelectDescriptor>,
+  toggles: ReadonlyArray<BooleanDescriptor>,
+): ComposerReasoningControl | null {
+  return columnControls(selects, toggles).effort;
 }
 
 /**
@@ -88,8 +95,10 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = m,
+  options?: { readonly includeEffort?: boolean },
 ): { suffix: ReactNode; detail: string | null } {
   if (!traits) return { suffix: null, detail: null };
+  const includeEffort = options?.includeEffort ?? true;
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
   if (!visibility.hasAnyControls) return { suffix: null, detail: null };
   const modelSelection =
@@ -108,9 +117,10 @@ export function describeComposerEffort(
     resolve,
   );
   // The same reasoning control the column lists, wherever the agent put it among its options.
-  const reasoning =
-    columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
-      ?.descriptor ?? null;
+  const reasoning = includeEffort
+    ? (columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
+        ?.descriptor ?? null)
+    : null;
   const ultrathink = visibility.ultrathinkPromptControlled && reasoning === primary;
   const glyph =
     reasoning?.type === "select"
@@ -146,10 +156,17 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
+  const ultracodeDescriptor = display.ultracode
+    ? visibility.booleanDescriptors.find((descriptor) => descriptor.id === "ultracode")
+    : undefined;
+  const detail = includeEffort
+    ? display.label
+    : [ultracodeDescriptor?.label, display.speedLabel, contextWindow].filter(Boolean).join(" · ") ||
+      null;
   if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
-    return { suffix: null, detail: display.label };
+    return { suffix: null, detail };
   return {
-    detail: display.label,
+    detail,
     suffix: (
       <span
         className={cn(
@@ -329,7 +346,11 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
 
 type TraitsSelection = ReturnType<typeof useTraitsSelection>;
 
-function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; locked: boolean }) {
+function EffortRows(props: {
+  control: ComposerReasoningControl;
+  traits: TraitsSelection;
+  locked: boolean;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const { control, traits } = props;

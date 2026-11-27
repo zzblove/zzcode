@@ -29,8 +29,10 @@ import {
   ComposerPickerFooter,
   describeComposerEffort,
 } from "./ComposerModelEffort";
+import { ComposerEffortSliderControl, resolveEffortSliderModel } from "./ComposerEffortSliderControl";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { shortcutLabelForCommand } from "../../keybindings";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -133,18 +135,6 @@ export function ComposerControlsBar(props: {
     getModelDisabledReason,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
-  const {
-    accessDisplay,
-    showModeBlock,
-    hiddenBlockCount: restingHiddenBlockCount,
-    hiddenBlockIds: hiddenRestingBlockIds,
-    overflowShowsPermissions,
-    pickerOwnsModeShortcut,
-  } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
-    collapsed: composerControlsCollapsed,
-    measuredHiddenBlockCount,
-  });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
   const m = useMessages();
@@ -164,25 +154,73 @@ export function ComposerControlsBar(props: {
     promptUltrathink,
     onPromptEdit,
   });
-  const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
-  const restingBlockDefs = showModeBlock
-    ? [
-        {
-          id: "mode",
-          content: (
-            <ComposerFooterModeControls
-              runtimeMode={compatibleRuntimeMode}
-              runtimeModeOptions={compatibleRuntimeModeOptions}
-              size={controlSize}
-              hidden={composerControlsHidden || restingHiddenBlockCount > 0}
-              accessDisplay={accessDisplay}
-              emphasized={!accessMatchesDefault}
-              onRuntimeModeChange={handleRuntimeModeChange}
-            />
-          ),
-        },
-      ]
-    : [];
+  const effortSliderModel = resolveEffortSliderModel(traitsInput, m);
+  const hasEffortBlock = effortSliderModel !== null && traitsInput !== null;
+  const {
+    accessDisplay,
+    showModeBlock,
+    hiddenBlockCount: restingHiddenBlockCount,
+    hiddenBlockIds: hiddenRestingBlockIds,
+    overflowShowsEffort,
+    overflowShowsPermissions,
+    effortChipVisible,
+    pickerOwnsEffortShortcut,
+    pickerOwnsModeShortcut,
+  } = resolveComposerControlsOwnership({
+    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    collapsed: composerControlsCollapsed,
+    hasEffortBlock,
+    measuredHiddenBlockCount,
+  });
+  const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m, {
+    includeEffort: !hasEffortBlock,
+  });
+  const effortShortcutLabel = shortcutLabelForCommand(keybindings, "composer.effort");
+  const pickerShortcuts = [
+    pickerOwnsEffortShortcut ? "composer.effort" : null,
+    pickerOwnsModeShortcut ? "composer.mode" : null,
+  ]
+    .filter((shortcut): shortcut is string => shortcut !== null)
+    .join(" ");
+  const restingBlockDefs = [
+    ...(hasEffortBlock && traitsInput !== null
+      ? [
+          {
+            id: "effort",
+            content: (
+              <ComposerEffortSliderControl
+                traits={traitsInput}
+                effortDisplay={props.effortDisplay}
+                size={controlSize}
+                popupAlign={composerControlsCollapsed ? "start" : "end"}
+                hidden={composerControlsHidden || overflowShowsEffort}
+                disabled={providerCatalogPending || isSendBusy}
+                shortcutLabel={effortShortcutLabel}
+                ownsEffortShortcut={effortChipVisible}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(showModeBlock
+      ? [
+          {
+            id: "mode",
+            content: (
+              <ComposerFooterModeControls
+                runtimeMode={compatibleRuntimeMode}
+                runtimeModeOptions={compatibleRuntimeModeOptions}
+                size={controlSize}
+                hidden={composerControlsHidden || overflowShowsPermissions}
+                accessDisplay={accessDisplay}
+                emphasized={!accessMatchesDefault}
+                onRuntimeModeChange={handleRuntimeModeChange}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -221,9 +259,7 @@ export function ComposerControlsBar(props: {
       )}
       triggerSuffix={effort.suffix}
       triggerDetail={effort.detail}
-      triggerShortcuts={
-        pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
-      }
+      {...(pickerShortcuts ? { triggerShortcuts: pickerShortcuts } : {})}
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
         <ComposerPickerFooter
@@ -304,6 +340,8 @@ export function ComposerControlsBar(props: {
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
             hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
+            showEffort={overflowShowsEffort}
+            traits={traitsInput}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
             onRuntimeModeChange={handleRuntimeModeChange}

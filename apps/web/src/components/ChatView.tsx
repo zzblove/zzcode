@@ -219,6 +219,13 @@ import { GuestPendingMessages } from "./chat/GuestShareControls";
 import { useDeviceState } from "~/state/device";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
+import { ComposerMetricsBar } from "./chat/ComposerMetricsBar";
+import {
+  hasComposerMetrics,
+  resolveComposerContextRing,
+  resolveComposerLimitRings,
+  resolveComposerTelemetryPill,
+} from "./chat/composerMetrics.logic";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -443,6 +450,7 @@ import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplat
 const EMPTY_FEEDBACK_SUBMISSIONS: ReadonlyArray<CodexFeedbackSubmission> = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
+const EMPTY_PROVIDER_TURNS: readonly never[] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
@@ -1943,6 +1951,42 @@ export default function ChatView(props: ChatViewProps) {
       isGitRepo,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
+  const parsedNowMinute = Date.parse(`${nowMinute}:00.000Z`);
+  const nowMinuteMs = Number.isFinite(parsedNowMinute) ? parsedNowMinute : undefined;
+  const composerContextRing = resolveComposerContextRing(activeContextWindow);
+  const composerTelemetryPill = resolveComposerTelemetryPill({
+    providerTurns: serverProjection?.providerTurns ?? EMPTY_PROVIDER_TURNS,
+    visibleTurnItems: serverVisibleTurnItems,
+    activeProviderThreadId: activeProviderThread?.id ?? null,
+  });
+  const composerLimitRings = resolveComposerLimitRings({
+    providerInstanceId: activeProviderInstanceId,
+    model: activeUsageModel,
+    providers: providerStatuses,
+    sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
+    isMultiModel: multipleModelSelections !== null && multipleModelSelections.length > 1,
+    now: nowMinuteMs,
+  });
+  const showComposerMetrics =
+    !embedded &&
+    !showProviderSubagentBar &&
+    hasComposerMetrics({
+      contextRing: composerContextRing,
+      telemetryPill: composerTelemetryPill,
+      limitRings: composerLimitRings,
+    });
+  const hasComposerBottomRow = showComposerContextStrip || showComposerMetrics;
+  const composerMetricsNode = showComposerMetrics ? (
+    <ComposerMetricsBar
+      contextRing={composerContextRing}
+      telemetryPill={composerTelemetryPill}
+      limitRings={composerLimitRings}
+      now={nowMinuteMs}
+      onOpenUsage={() => {
+        void navigate({ to: "/usage" });
+      }}
+    />
+  ) : null;
   const terminalShortcutLabelOptions = {
     context: {
       terminalFocus: true,
@@ -3133,6 +3177,32 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
+  const draftPermissionsNode = isServerThread ? null : (
+    <ComposerContextPermissions
+      environmentId={environmentId}
+      runtimeMode={runtimeMode}
+      supportedRuntimeModes={draftSupportedRuntimeModes(
+        activeProviderStatus?.supportedRuntimeModes,
+        multipleModelSelections,
+        providerStatuses,
+      )}
+      instanceId={draftRuntimeModeLimitsInstance(
+        activeProviderStatus?.instanceId,
+        multipleModelSelections,
+      )}
+      cwd={gitCwd}
+      onRuntimeModeChange={handleRuntimeModeChangeStable}
+    />
+  );
+  const branchToolbarTrailingNode =
+    draftPermissionsNode && composerMetricsNode ? (
+      <div className="flex shrink-0 items-center gap-2">
+        {draftPermissionsNode}
+        {composerMetricsNode}
+      </div>
+    ) : (
+      (draftPermissionsNode ?? composerMetricsNode)
+    );
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -3848,7 +3918,7 @@ export default function ChatView(props: ChatViewProps) {
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell contextRow={hasComposerBottomRow}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -4048,7 +4118,7 @@ export default function ChatView(props: ChatViewProps) {
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
-                            {showComposerContextStrip && (
+                            {showComposerContextStrip ? (
                               <div className="pointer-events-auto">
                                 <BranchToolbar
                                   forceNewWorktree={multipleModelSelections !== null}
@@ -4090,30 +4160,20 @@ export default function ChatView(props: ChatViewProps) {
                                       : undefined
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
-                                  {...(isServerThread
-                                    ? {}
-                                    : {
-                                        trailing: (
-                                          <ComposerContextPermissions
-                                            environmentId={environmentId}
-                                            runtimeMode={runtimeMode}
-                                            supportedRuntimeModes={draftSupportedRuntimeModes(
-                                              activeProviderStatus?.supportedRuntimeModes,
-                                              multipleModelSelections,
-                                              providerStatuses,
-                                            )}
-                                            instanceId={draftRuntimeModeLimitsInstance(
-                                              activeProviderStatus?.instanceId,
-                                              multipleModelSelections,
-                                            )}
-                                            cwd={gitCwd}
-                                            onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                          />
-                                        ),
-                                      })}
+                                  {...(branchToolbarTrailingNode !== null
+                                    ? { trailing: branchToolbarTrailingNode }
+                                    : {})}
                                 />
                               </div>
-                            )}
+                            ) : composerMetricsNode !== null ? (
+                              <div className="pointer-events-auto">
+                                <ComposerSurface.ContextStrip>
+                                  <div className="flex w-full items-center justify-end">
+                                    {composerMetricsNode}
+                                  </div>
+                                </ComposerSurface.ContextStrip>
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </ComposerSurface.Shell>

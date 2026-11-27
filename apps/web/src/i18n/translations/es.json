@@ -3238,7 +3238,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3250,7 +3253,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -4296,7 +4302,7 @@
   ],
   "159ddd0d146a0f22": "Siguiendo: el agente se activa cuando terminan las comprobaciones, alguien comenta o la rama tiene conflictos. Haz clic para dejar de seguir.",
   "1cbc8b5db51b4c77": "Fusionar",
-  "353b08f4363dbb2c": "Pending",
+  "353b08f4363dbb2c": "Pendiente",
   "7342bfc328008926": "Running",
   "fae3639874428042": "Tasks",
   "291bc7eb04e08b2e": "All done",
@@ -12139,7 +12145,6 @@
   "37ffec8201f153c1": "Falló",
   "984b361806ce8d25": "Reactivado",
   "c6e8abc00ae470d2": "Hecho",
-  "353b08f4363dbb2c": "Pendiente",
   "f31a95961de19433": "Incidencia {key}: {title}, {state}",
   "2dd9d295c882ef65": "{count, plural, one {{count} incidencia vinculada} other {{count} incidencias vinculadas}}",
   "8cf699ae75fd8067": "Fijados",
@@ -13063,5 +13068,21 @@
   "0d50b5bfe7151ece": "No se pudo descargar el archivo",
   "eb1fd384ad5919dd": "Nota interna",
   "b45f0b467e9406d0": "Responder al cliente",
-  "d454bfdeea6f1129": "Abrir vista previa"
+  "d454bfdeea6f1129": "Abrir vista previa",
+  "aa1cbaabb9f51c66": "Clásico",
+  "3b5600ef243fc086": "Amatista",
+  "17e2205164e0074d": "Glaciar",
+  "3024277be76a16f8": "Brasa",
+  "daa238dba37c3a10": "{option}: {value}",
+  "7d99f2fd2f6cf934": "Razonamiento más profundo",
+  "d3dc031d2f630611": "Apariencia del control deslizante",
+  "eb47c378bb8311fd": "Paleta",
+  "d1b8aeb3d57b2d39": "Efecto de nivel máximo",
+  "5376c94481a4878e": "Polvo estelar",
+  "f01b963fa33d20d5": "Ultracode",
+  "5755c03c64f9f184": "{rate} tok/s",
+  "642b3eb1b9603cdc": "Caché {percent} %",
+  "db4cc078ff7e728c": "Métricas del último turno",
+  "a8cb0a7178d0302c": "{account} · {summary}",
+  "59b66f57f204d110": "+{percent} % restaurado en el próximo restablecimiento"
 }
