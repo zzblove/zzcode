@@ -99,6 +99,14 @@ import {
   updatePetWorkStatus,
 } from "./methods/pet.ts";
 import {
+  checkCustomUpdates,
+  getCustomUpdateState,
+  launchCustomInstaller,
+  setCustomUpdateDirectory,
+  updateCustomDshPet,
+  updateCustomT3Code,
+} from "./methods/customUpdater.ts";
+import {
   getCliCommandState,
   installCliCommand,
   uninstallCliCommand,
@@ -176,6 +184,13 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(clearPetWorkStatus);
   yield* ipc.handle(syncPetBalance);
   yield* ipc.handle(setPetFocusReady);
+
+  yield* ipc.handle(getCustomUpdateState);
+  yield* ipc.handle(setCustomUpdateDirectory);
+  yield* ipc.handle(checkCustomUpdates);
+  yield* ipc.handle(updateCustomDshPet);
+  yield* ipc.handle(updateCustomT3Code);
+  yield* ipc.handle(launchCustomInstaller);
 
   yield* ipc.handle(pickFolder);
   yield* ipc.handle(toLocalBackendPath);

@@ -167,3 +167,11 @@ export const PET_SYNC_BALANCE_CHANNEL = "desktop:pet-sync-balance";
 export const PET_SET_FOCUS_READY_CHANNEL = "desktop:pet-set-focus-ready";
 export const PET_STATE_CHANGE_CHANNEL = "desktop:pet-state-change";
 export const PET_FOCUS_THREAD_CHANNEL = "desktop:pet-focus-thread";
+
+export const CUSTOM_UPDATE_GET_STATE_CHANNEL = "desktop:custom-update-get-state";
+export const CUSTOM_UPDATE_SET_DIRECTORY_CHANNEL = "desktop:custom-update-set-directory";
+export const CUSTOM_UPDATE_CHECK_CHANNEL = "desktop:custom-update-check";
+export const CUSTOM_UPDATE_DSH_PET_CHANNEL = "desktop:custom-update-dsh-pet";
+export const CUSTOM_UPDATE_T3CODE_CHANNEL = "desktop:custom-update-t3code";
+export const CUSTOM_UPDATE_LAUNCH_INSTALLER_CHANNEL = "desktop:custom-update-launch-installer";
+export const CUSTOM_UPDATE_STATE_CHANGE_CHANNEL = "desktop:custom-update-state-change";

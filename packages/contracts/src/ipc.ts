@@ -1171,6 +1171,78 @@ export interface DesktopPetBridge {
   setFocusReady: (ready: boolean) => Promise<void>;
 }
 
+export const DesktopCustomUpdateRepoIdSchema = Schema.Literals(["t3code", "dsh-pet"]);
+export type DesktopCustomUpdateRepoId = typeof DesktopCustomUpdateRepoIdSchema.Type;
+
+export const DesktopCustomUpdatePhaseSchema = Schema.Literals([
+  "idle",
+  "checking",
+  "rebasing",
+  "verifying",
+  "building",
+  "packaging",
+  "launching",
+  "done",
+  "conflict",
+  "error",
+]);
+export type DesktopCustomUpdatePhase = typeof DesktopCustomUpdatePhaseSchema.Type;
+
+export const DesktopCustomUpdateCommitSummarySchema = Schema.Struct({
+  sha: Schema.String,
+  subject: Schema.String,
+});
+export type DesktopCustomUpdateCommitSummary = typeof DesktopCustomUpdateCommitSummarySchema.Type;
+
+export const DesktopCustomUpdateRepoStatusSchema = Schema.Struct({
+  id: DesktopCustomUpdateRepoIdSchema,
+  directory: Schema.NullOr(Schema.String),
+  branch: Schema.NullOr(Schema.String),
+  upstreamRef: Schema.NullOr(Schema.String),
+  headSha: Schema.NullOr(Schema.String),
+  upstreamSha: Schema.NullOr(Schema.String),
+  behindCount: Schema.Number,
+  aheadCount: Schema.Number,
+  dirty: Schema.Boolean,
+  commits: Schema.Array(DesktopCustomUpdateCommitSummarySchema),
+  error: Schema.NullOr(Schema.String),
+});
+export type DesktopCustomUpdateRepoStatus = typeof DesktopCustomUpdateRepoStatusSchema.Type;
+
+export const DesktopCustomUpdateStateSchema = Schema.Struct({
+  configuredT3CodeDirectory: Schema.NullOr(Schema.String),
+  resolvedT3CodeDirectory: Schema.NullOr(Schema.String),
+  resolvedDshPetDirectory: Schema.NullOr(Schema.String),
+  phase: DesktopCustomUpdatePhaseSchema,
+  activeTarget: Schema.NullOr(DesktopCustomUpdateRepoIdSchema),
+  stepMessage: Schema.NullOr(Schema.String),
+  logTail: Schema.String,
+  lastCheckedAt: Schema.NullOr(Schema.String),
+  builtInstallerPath: Schema.NullOr(Schema.String),
+  conflictFiles: Schema.Array(Schema.String),
+  error: Schema.NullOr(Schema.String),
+  repos: Schema.Struct({
+    t3code: DesktopCustomUpdateRepoStatusSchema,
+    "dsh-pet": DesktopCustomUpdateRepoStatusSchema,
+  }),
+});
+export type DesktopCustomUpdateState = typeof DesktopCustomUpdateStateSchema.Type;
+
+export const DesktopCustomUpdateRunT3CodeInputSchema = Schema.Struct({
+  launchInstaller: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopCustomUpdateRunT3CodeInput = typeof DesktopCustomUpdateRunT3CodeInputSchema.Type;
+
+export interface DesktopCustomUpdaterBridge {
+  getState: () => Promise<DesktopCustomUpdateState>;
+  setDirectory: (directory: string | null) => Promise<DesktopCustomUpdateState>;
+  check: () => Promise<DesktopCustomUpdateState>;
+  updateDshPet: () => Promise<DesktopCustomUpdateState>;
+  updateT3Code: (input?: DesktopCustomUpdateRunT3CodeInput) => Promise<DesktopCustomUpdateState>;
+  launchInstaller: () => Promise<boolean>;
+  onStateChange: (listener: (state: DesktopCustomUpdateState) => void) => () => void;
+}
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1310,6 +1382,7 @@ export interface DesktopBridge {
   };
   preview: DesktopPreviewBridge;
   pet?: DesktopPetBridge;
+  customUpdater?: DesktopCustomUpdaterBridge;
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;

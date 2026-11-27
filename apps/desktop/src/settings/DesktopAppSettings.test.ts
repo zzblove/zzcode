@@ -38,6 +38,7 @@ const DesktopSettingsPatch = Schema.Struct({
   wslOnly: Schema.optionalKey(Schema.Boolean),
   desktopPetEnabled: Schema.optionalKey(Schema.Boolean),
   desktopPetDirectory: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  customForkDirectory: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const decodeDesktopSettingsPatch = Schema.decodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
@@ -239,6 +240,7 @@ describe("DesktopSettings", () => {
           wslDistro: null,
           desktopPetEnabled: false,
           desktopPetDirectory: null,
+          customForkDirectory: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
     ),
@@ -394,6 +396,7 @@ describe("DesktopSettings", () => {
           wslDistro: null,
           desktopPetEnabled: false,
           desktopPetDirectory: null,
+          customForkDirectory: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
       { appVersion: "0.0.17-nightly.20260415.1" },
@@ -425,6 +428,7 @@ describe("DesktopSettings", () => {
           wslDistro: null,
           desktopPetEnabled: false,
           desktopPetDirectory: null,
+          customForkDirectory: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
       { appVersion: "0.0.17-nightly.20260415.1" },
@@ -525,6 +529,17 @@ describe("DesktopSettings", () => {
         const cleared = yield* settings.setDesktopPetDirectory("   ");
         assert.isTrue(cleared.changed);
         assert.equal(cleared.settings.desktopPetDirectory, null);
+
+        const forkDir = yield* settings.setCustomForkDirectory("  E:\\zzb\\T3code\\t3code  ");
+        assert.isTrue(forkDir.changed);
+        assert.equal(forkDir.settings.customForkDirectory, "E:\\zzb\\T3code\\t3code");
+
+        const reloadedFork = yield* settings.load;
+        assert.equal(reloadedFork.customForkDirectory, "E:\\zzb\\T3code\\t3code");
+
+        const clearedFork = yield* settings.setCustomForkDirectory("   ");
+        assert.isTrue(clearedFork.changed);
+        assert.equal(clearedFork.settings.customForkDirectory, null);
       }),
     ),
   );

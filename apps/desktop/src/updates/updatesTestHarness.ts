@@ -240,6 +240,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
           setDesktopPetEnabled: () => Effect.die("unexpected desktop pet toggle"),
           setDesktopPetDirectory: () => Effect.die("unexpected desktop pet directory change"),
+          setCustomForkDirectory: () => Effect.die("unexpected custom fork directory change"),
           applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
           applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
         } satisfies DesktopAppSettings.DesktopAppSettings["Service"])

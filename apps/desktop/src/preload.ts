@@ -1,5 +1,6 @@
 import type {
   DesktopBridge,
+  DesktopCustomUpdateState,
   DesktopPetFocusThreadEvent,
   DesktopPetState,
   DesktopPreviewAnnotationVoiceEvent,
@@ -422,6 +423,25 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       };
     },
     setFocusReady: (ready) => ipcRenderer.invoke(IpcChannels.PET_SET_FOCUS_READY_CHANNEL, ready),
+  },
+  customUpdater: {
+    getState: () => ipcRenderer.invoke(IpcChannels.CUSTOM_UPDATE_GET_STATE_CHANNEL),
+    setDirectory: (directory) =>
+      ipcRenderer.invoke(IpcChannels.CUSTOM_UPDATE_SET_DIRECTORY_CHANNEL, directory),
+    check: () => ipcRenderer.invoke(IpcChannels.CUSTOM_UPDATE_CHECK_CHANNEL),
+    updateDshPet: () => ipcRenderer.invoke(IpcChannels.CUSTOM_UPDATE_DSH_PET_CHANNEL),
+    updateT3Code: (input) => ipcRenderer.invoke(IpcChannels.CUSTOM_UPDATE_T3CODE_CHANNEL, input),
+    launchInstaller: () => ipcRenderer.invoke(IpcChannels.CUSTOM_UPDATE_LAUNCH_INSTALLER_CHANNEL),
+    onStateChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
+        if (typeof state !== "object" || state === null) return;
+        listener(state as DesktopCustomUpdateState);
+      };
+      ipcRenderer.on(IpcChannels.CUSTOM_UPDATE_STATE_CHANGE_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.CUSTOM_UPDATE_STATE_CHANGE_CHANNEL, wrappedListener);
+      };
+    },
   },
   preview: {
     setForwardedShortcuts: (shortcuts) =>

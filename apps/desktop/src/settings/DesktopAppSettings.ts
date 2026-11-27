@@ -43,6 +43,7 @@ export interface DesktopSettings {
   readonly wslOnly: boolean;
   readonly desktopPetEnabled: boolean;
   readonly desktopPetDirectory: string | null;
+  readonly customForkDirectory: string | null;
 }
 
 export interface DesktopSettingsChange {
@@ -85,6 +86,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslOnly: false,
   desktopPetEnabled: false,
   desktopPetDirectory: null,
+  customForkDirectory: null,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -115,6 +117,7 @@ const DesktopSettingsDocument = Schema.Struct({
   wslOnly: optionalReadableKey(Schema.Boolean),
   desktopPetEnabled: optionalReadableKey(Schema.Boolean),
   desktopPetDirectory: optionalReadableKey(Schema.NullOr(Schema.String)),
+  customForkDirectory: optionalReadableKey(Schema.NullOr(Schema.String)),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -191,6 +194,9 @@ export class DesktopAppSettings extends Context.Service<
     readonly setDesktopPetDirectory: (
       directory: string | null,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setCustomForkDirectory: (
+      directory: string | null,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly applyWslWindowsFallback: Effect.Effect<
       DesktopSettingsChange,
       DesktopSettingsWriteError
@@ -260,6 +266,7 @@ function normalizeDesktopSettingsDocument(
     wslOnly: parsed.wslOnly === true,
     desktopPetEnabled: parsed.desktopPetEnabled === true,
     desktopPetDirectory: normalizeDesktopPetDirectory(parsed.desktopPetDirectory),
+    customForkDirectory: normalizeDesktopPetDirectory(parsed.customForkDirectory),
   };
 }
 
@@ -311,6 +318,9 @@ function toDesktopSettingsDocument(
   }
   if (settings.desktopPetDirectory !== defaults.desktopPetDirectory) {
     document.desktopPetDirectory = settings.desktopPetDirectory;
+  }
+  if (settings.customForkDirectory !== defaults.customForkDirectory) {
+    document.customForkDirectory = settings.customForkDirectory;
   }
 
   return document;
@@ -421,6 +431,19 @@ function setDesktopPetDirectory(
     : {
         ...settings,
         desktopPetDirectory: normalized,
+      };
+}
+
+function setCustomForkDirectory(
+  settings: DesktopSettings,
+  directory: string | null,
+): DesktopSettings {
+  const normalized = normalizeDesktopPetDirectory(directory);
+  return settings.customForkDirectory === normalized
+    ? settings
+    : {
+        ...settings,
+        customForkDirectory: normalized,
       };
 }
 
@@ -652,6 +675,13 @@ export const make = Effect.gen(function* () {
         return yield* persist((settings) => setDesktopPetDirectory(settings, directory));
       },
     ),
+    setCustomForkDirectory: Effect.fn("desktop.settings.setCustomForkDirectory")(
+      function* (directory) {
+        yield* Effect.annotateCurrentSpan({ directory: directory ?? null });
+
+        return yield* persist((settings) => setCustomForkDirectory(settings, directory));
+      },
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -725,6 +755,11 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setDesktopPetDirectory: Effect.fn("DesktopAppSettings.setDesktopPetDirectory")(
           function (directory) {
             return update((settings) => setDesktopPetDirectory(settings, directory));
+          },
+        ),
+        setCustomForkDirectory: Effect.fn("DesktopAppSettings.setCustomForkDirectory")(
+          function (directory) {
+            return update((settings) => setCustomForkDirectory(settings, directory));
           },
         ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
