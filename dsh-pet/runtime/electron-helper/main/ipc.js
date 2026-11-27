@@ -150,9 +150,17 @@ function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute }) {
     });
   };
 
-  // 应用自注册的 dsh:// 协议：已运行时把主窗口提到前台，未运行则直接把应用拉起来。
-  // 只有 desktop 形态能发——协议是系统级注册的，dsh web 形态下发它会把桌面版 DSH 拉起来。
-  const focusDesktopApp = () => shell.openExternal('dsh://open');
+  // 应用自注册的协议：显式传入或独立宿主走自定义协议（如 t3code://open），DSH 桌面端默认 dsh 协议；
+  // 已运行时把主窗口提到前台，未运行则直接把应用拉起来。只有 desktop 形态能发。
+  const rawDesktopOpenUrl =
+    typeof process.env.DSH_PET_DESKTOP_OPEN_URL === 'string'
+      ? process.env.DSH_PET_DESKTOP_OPEN_URL.trim()
+      : '';
+  const customDesktopOpenUrl = /^[a-z][a-z0-9+.-]*:\/\/[^\s]+$/i.test(rawDesktopOpenUrl)
+    ? rawDesktopOpenUrl
+    : null;
+  const focusDesktopApp = () =>
+    customDesktopOpenUrl ? shell.openExternal(customDesktopOpenUrl) : shell.openExternal('dsh://open');
 
   // 去向由宿主形态决定：desktop 把主窗口叫回前台，比 spawn 宿主 exe 干净；site 则是原行为：
   // 系统默认浏览器打开站点。

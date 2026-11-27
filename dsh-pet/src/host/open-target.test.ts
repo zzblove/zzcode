@@ -10,7 +10,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolveOpenTarget } from './plugin/desktop/spawn.ts';
+import { resolveDesktopOpenUrl, resolveOpenTarget } from './plugin/desktop/spawn.ts';
 
 /** 包内文件源码（守卫用；相对 src/host/ 解析） */
 const readSource = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -61,6 +61,31 @@ describe('resolveOpenTarget：形态判定', () => {
       'web',
       'dsh web 打开的是 DSH 站点，菜单应显示「打开网站」',
     );
+  });
+});
+
+describe('resolveDesktopOpenUrl：桌面唤起协议', () => {
+  test('显式配置有效协议 URL 时优先使用配置值', () => {
+    assert.equal(
+      resolveDesktopOpenUrl('http://127.0.0.1:31380/standalone-ai/#token=test-only', true, '  t3code-dev://open  '),
+      't3code-dev://open',
+    );
+  });
+
+  test('非法或空白配置被忽略，独立模式由外部 Electron 拉起时默认走 t3code://open', () => {
+    assert.equal(
+      resolveDesktopOpenUrl('http://127.0.0.1:31380/standalone-ai/#token=test-only', true, 'javascript:alert(1)'),
+      't3code://open',
+    );
+    assert.equal(
+      resolveDesktopOpenUrl('http://127.0.0.1:31380/standalone-ai/#token=test-only', true, '   '),
+      't3code://open',
+    );
+  });
+
+  test('原生 DSH 桌面端与非 Electron 宿主不覆盖协议（返回 undefined）', () => {
+    assert.equal(resolveDesktopOpenUrl('http://127.0.0.1:3080/', true), undefined);
+    assert.equal(resolveDesktopOpenUrl('http://127.0.0.1:31380/standalone-ai/#token=test-only', false), undefined);
   });
 });
 

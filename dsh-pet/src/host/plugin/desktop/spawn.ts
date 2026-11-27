@@ -48,6 +48,24 @@ export function resolveOpenTarget(siteUrl: string, desktopHost: boolean): OpenTa
   return siteUrl.includes('/standalone-ai/') ? 'standalone' : 'web';
 }
 
+const DESKTOP_OPEN_URL_RE = /^[a-z][a-z0-9+.-]*:\/\/[^\s]+$/i;
+
+/**
+ * 解析桌面形态下唤起宿主主窗口的协议地址。
+ * 显式配置优先；独立模式后端被外部 Electron 宿主（如 T3 Code）拉起时默认唤起 t3code://open；
+ * 原生 DSH 桌面端返回 undefined，由 Helper 回落到 dsh://open。
+ */
+export function resolveDesktopOpenUrl(
+  siteUrl: string,
+  desktopHost: boolean,
+  configuredUrl?: string,
+): string | undefined {
+  const trimmed = configuredUrl?.trim();
+  if (trimmed && DESKTOP_OPEN_URL_RE.test(trimmed)) return trimmed;
+  if (desktopHost && siteUrl.includes('/standalone-ai/')) return 't3code://open';
+  return undefined;
+}
+
 /**
  * 创建 Helper 进程的拉起与停止句柄：进程内宿主直接跳过，其余按需下载 Electron 后 spawn 并退避重试。
  */
@@ -115,6 +133,11 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     // 的签名 Cookie，其余请求一律 401，故传 origin 而不是另拼地址。令牌等价登录态：只经子进程环境变量
     // 递到 helper 内存，不落盘、不进日志。
     const siteUrl = resolveDesktopSiteUrl(ctx, origin);
+    const desktopOpenUrl = resolveDesktopOpenUrl(
+      siteUrl,
+      isDesktopHost(),
+      process.env.DSH_PET_DESKTOP_OPEN_URL,
+    );
     // 桌面渲染端也从同一份 handlePetRoute 拿成品配置（每只宠物一个局部小窗口；经管道，不走 HTTP——
     // DSH Desktop 2.0.3+ 会拦插件自拉进程的裸 HTTP 请求，浏览器访问闸门只放行带令牌的请求）
     const configUrl = `${origin}${ROUTE_SEGMENT}/config`;
@@ -130,6 +153,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
           //   standalone = 独立模式 → 本机 AI 设置页
           //   web        = dsh web → DSH 站点
           DSH_PET_OPEN_TARGET: resolveOpenTarget(siteUrl, isDesktopHost()),
+          ...(desktopOpenUrl ? { DSH_PET_DESKTOP_OPEN_URL: desktopOpenUrl } : {}),
           DSH_PET_SCALE: '1',
           // 打开 bridge 协议：main.js 注册 dsh-pet-bridge scheme，把渲染端请求经管道转给宿主
           DSH_PET_BRIDGE: '1',
