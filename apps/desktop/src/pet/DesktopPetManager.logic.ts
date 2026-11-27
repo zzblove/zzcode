@@ -1,8 +1,8 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
-export const DESKTOP_PET_SESSION_PREFIX = "t3:";
-export const DESKTOP_PET_SESSION_SEPARATOR = "::";
-export const DESKTOP_PET_SESSION_MAX_CHARS = 128;
+const DESKTOP_PET_SESSION_PREFIX = "t3:";
+const DESKTOP_PET_SESSION_SEPARATOR = "::";
+const DESKTOP_PET_SESSION_MAX_CHARS = 128;
 
 export interface DesktopPetFocusTarget {
   readonly environmentId: EnvironmentId;

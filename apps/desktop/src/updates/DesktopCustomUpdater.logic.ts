@@ -1,7 +1,7 @@
 import type { DesktopCustomUpdateCommitSummary } from "@t3tools/contracts";
 
-export const CUSTOM_UPDATE_LOG_MAX_CHARS = 12_000;
-export const CUSTOM_UPDATE_MAX_COMMITS = 20;
+const CUSTOM_UPDATE_LOG_MAX_CHARS = 12_000;
+const CUSTOM_UPDATE_MAX_COMMITS = 20;
 
 export function buildT3CodeRepoCandidates(input: {
   readonly configuredDirectory: string | null;

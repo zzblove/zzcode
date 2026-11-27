@@ -904,6 +904,7 @@ const make = Effect.gen(function* () {
             (yield* didPathsChange(repoDir, rebaseResult.oldHead, rebaseResult.newHead, [
               "package.json",
               "pnpm-lock.yaml",
+              "pnpm-workspace.yaml",
               "apps/desktop/package.json",
               "apps/web/package.json",
               "packages/",
@@ -916,10 +917,18 @@ const make = Effect.gen(function* () {
             });
             yield* runExecChecked({
               command: "pnpm.cmd",
-              args: ["install", "--frozen-lockfile"],
+              args: [
+                "install",
+                "--frozen-lockfile",
+                "--reporter=append-only",
+                "--config.confirmModulesPurge=false",
+              ],
               cwd: repoDir,
               label: "pnpm install",
-              envOverrides: cmdEnv,
+              envOverrides: {
+                ...cmdEnv,
+                CI: "true",
+              },
               shell: true,
               streamLog: true,
             });

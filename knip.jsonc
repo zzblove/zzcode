@@ -43,6 +43,8 @@
         "setup-worktree.ts",
         "sign-macos.ts",
         "prepare-server-compile-cache.cjs",
+        // Loaded via NODE_OPTIONS=--require during Windows NSIS staging.
+        "retry-ebusy-fs.cjs",
         "smoke-desktop-app.ts",
         "verify-windows-desktop-artifact.ts",
       ],
