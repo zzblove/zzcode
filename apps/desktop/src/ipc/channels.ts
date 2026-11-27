@@ -155,3 +155,15 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const PET_GET_STATE_CHANNEL = "desktop:pet-get-state";
+export const PET_SET_ENABLED_CHANNEL = "desktop:pet-set-enabled";
+export const PET_SET_DIRECTORY_CHANNEL = "desktop:pet-set-directory";
+export const PET_RESTART_CHANNEL = "desktop:pet-restart";
+export const PET_OPEN_SETTINGS_CHANNEL = "desktop:pet-open-settings";
+export const PET_UPDATE_WORK_STATUS_CHANNEL = "desktop:pet-update-work-status";
+export const PET_CLEAR_WORK_STATUS_CHANNEL = "desktop:pet-clear-work-status";
+export const PET_SYNC_BALANCE_CHANNEL = "desktop:pet-sync-balance";
+export const PET_SET_FOCUS_READY_CHANNEL = "desktop:pet-set-focus-ready";
+export const PET_STATE_CHANGE_CHANNEL = "desktop:pet-state-change";
+export const PET_FOCUS_THREAD_CHANNEL = "desktop:pet-focus-thread";

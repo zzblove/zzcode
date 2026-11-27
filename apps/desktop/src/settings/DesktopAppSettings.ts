@@ -41,6 +41,8 @@ export interface DesktopSettings {
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
   readonly wslOnly: boolean;
+  readonly desktopPetEnabled: boolean;
+  readonly desktopPetDirectory: string | null;
 }
 
 export interface DesktopSettingsChange {
@@ -81,6 +83,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslBackendEnabled: false,
   wslDistro: null,
   wslOnly: false,
+  desktopPetEnabled: false,
+  desktopPetDirectory: null,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -109,6 +113,8 @@ const DesktopSettingsDocument = Schema.Struct({
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
   wslOnly: optionalReadableKey(Schema.Boolean),
+  desktopPetEnabled: optionalReadableKey(Schema.Boolean),
+  desktopPetDirectory: optionalReadableKey(Schema.NullOr(Schema.String)),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -179,6 +185,12 @@ export class DesktopAppSettings extends Context.Service<
     readonly setWslOnly: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setDesktopPetEnabled: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setDesktopPetDirectory: (
+      directory: string | null,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly applyWslWindowsFallback: Effect.Effect<
       DesktopSettingsChange,
       DesktopSettingsWriteError
@@ -202,6 +214,12 @@ function normalizeTailscaleServePort(value: unknown): number {
 
 function normalizeWslDistro(value: unknown): string | null {
   return typeof value === "string" && isValidDistroName(value) ? value : null;
+}
+
+function normalizeDesktopPetDirectory(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds | null {
@@ -240,6 +258,8 @@ function normalizeDesktopSettingsDocument(
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
+    desktopPetEnabled: parsed.desktopPetEnabled === true,
+    desktopPetDirectory: normalizeDesktopPetDirectory(parsed.desktopPetDirectory),
   };
 }
 
@@ -285,6 +305,12 @@ function toDesktopSettingsDocument(
   }
   if (settings.wslOnly !== defaults.wslOnly) {
     document.wslOnly = settings.wslOnly;
+  }
+  if (settings.desktopPetEnabled !== defaults.desktopPetEnabled) {
+    document.desktopPetEnabled = settings.desktopPetEnabled;
+  }
+  if (settings.desktopPetDirectory !== defaults.desktopPetDirectory) {
+    document.desktopPetDirectory = settings.desktopPetDirectory;
   }
 
   return document;
@@ -373,6 +399,28 @@ function setWslOnly(settings: DesktopSettings, enabled: boolean): DesktopSetting
     : {
         ...settings,
         wslOnly: enabled,
+      };
+}
+
+function setDesktopPetEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.desktopPetEnabled === enabled
+    ? settings
+    : {
+        ...settings,
+        desktopPetEnabled: enabled,
+      };
+}
+
+function setDesktopPetDirectory(
+  settings: DesktopSettings,
+  directory: string | null,
+): DesktopSettings {
+  const normalized = normalizeDesktopPetDirectory(directory);
+  return settings.desktopPetDirectory === normalized
+    ? settings
+    : {
+        ...settings,
+        desktopPetDirectory: normalized,
       };
 }
 
@@ -592,6 +640,18 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslOnly(settings, enabled));
     }),
+    setDesktopPetEnabled: Effect.fn("desktop.settings.setDesktopPetEnabled")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+
+      return yield* persist((settings) => setDesktopPetEnabled(settings, enabled));
+    }),
+    setDesktopPetDirectory: Effect.fn("desktop.settings.setDesktopPetDirectory")(
+      function* (directory) {
+        yield* Effect.annotateCurrentSpan({ directory: directory ?? null });
+
+        return yield* persist((settings) => setDesktopPetDirectory(settings, directory));
+      },
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -657,6 +717,16 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setWslOnly: Effect.fn("DesktopAppSettings.setWslOnly")(function (enabled) {
           return update((settings) => setWslOnly(settings, enabled));
         }),
+        setDesktopPetEnabled: Effect.fn("DesktopAppSettings.setDesktopPetEnabled")(
+          function (enabled) {
+            return update((settings) => setDesktopPetEnabled(settings, enabled));
+          },
+        ),
+        setDesktopPetDirectory: Effect.fn("DesktopAppSettings.setDesktopPetDirectory")(
+          function (directory) {
+            return update((settings) => setDesktopPetDirectory(settings, directory));
+          },
+        ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));

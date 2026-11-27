@@ -1,5 +1,7 @@
 import type {
   DesktopBridge,
+  DesktopPetFocusThreadEvent,
+  DesktopPetState,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
@@ -387,6 +389,39 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         );
       };
     },
+  },
+  pet: {
+    getState: () => ipcRenderer.invoke(IpcChannels.PET_GET_STATE_CHANNEL),
+    setEnabled: (enabled) => ipcRenderer.invoke(IpcChannels.PET_SET_ENABLED_CHANNEL, enabled),
+    setDirectory: (directory) =>
+      ipcRenderer.invoke(IpcChannels.PET_SET_DIRECTORY_CHANNEL, directory),
+    restart: () => ipcRenderer.invoke(IpcChannels.PET_RESTART_CHANNEL),
+    openSettings: () => ipcRenderer.invoke(IpcChannels.PET_OPEN_SETTINGS_CHANNEL),
+    updateWorkStatus: (input) =>
+      ipcRenderer.invoke(IpcChannels.PET_UPDATE_WORK_STATUS_CHANNEL, input),
+    clearWorkStatus: () => ipcRenderer.invoke(IpcChannels.PET_CLEAR_WORK_STATUS_CHANNEL),
+    syncBalance: (input) => ipcRenderer.invoke(IpcChannels.PET_SYNC_BALANCE_CHANNEL, input),
+    onStateChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
+        if (typeof state !== "object" || state === null) return;
+        listener(state as DesktopPetState);
+      };
+      ipcRenderer.on(IpcChannels.PET_STATE_CHANGE_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.PET_STATE_CHANGE_CHANNEL, wrappedListener);
+      };
+    },
+    onFocusThread: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
+        if (typeof event !== "object" || event === null) return;
+        listener(event as DesktopPetFocusThreadEvent);
+      };
+      ipcRenderer.on(IpcChannels.PET_FOCUS_THREAD_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.PET_FOCUS_THREAD_CHANNEL, wrappedListener);
+      };
+    },
+    setFocusReady: (ready) => ipcRenderer.invoke(IpcChannels.PET_SET_FOCUS_READY_CHANNEL, ready),
   },
   preview: {
     setForwardedShortcuts: (shortcuts) =>

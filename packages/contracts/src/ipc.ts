@@ -3,7 +3,7 @@ import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
-import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, PortSchema, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import type {
   BrowserImportResult,
@@ -1109,6 +1109,68 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopPetStatusSchema = Schema.Literals([
+  "disabled",
+  "starting",
+  "running",
+  "missing-package",
+  "error",
+]);
+export type DesktopPetStatus = typeof DesktopPetStatusSchema.Type;
+
+export const DesktopPetWorkStatusStateSchema = Schema.Literals([
+  "thinking",
+  "working",
+  "result",
+  "waiting",
+  "success",
+  "error",
+]);
+export type DesktopPetWorkStatusState = typeof DesktopPetWorkStatusStateSchema.Type;
+
+export const DesktopPetWorkStatusInputSchema = Schema.Struct({
+  state: DesktopPetWorkStatusStateSchema,
+  task: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  sessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type DesktopPetWorkStatusInput = typeof DesktopPetWorkStatusInputSchema.Type;
+
+export const DesktopPetBalancePushInputSchema = Schema.Struct({
+  payload: Schema.Unknown,
+  manual: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopPetBalancePushInput = typeof DesktopPetBalancePushInputSchema.Type;
+
+export const DesktopPetFocusThreadEventSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+});
+export type DesktopPetFocusThreadEvent = typeof DesktopPetFocusThreadEventSchema.Type;
+
+export const DesktopPetStateSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  status: DesktopPetStatusSchema,
+  configuredDirectory: Schema.NullOr(Schema.String),
+  resolvedDirectory: Schema.NullOr(Schema.String),
+  port: Schema.NullOr(Schema.Number),
+  error: Schema.NullOr(Schema.String),
+});
+export type DesktopPetState = typeof DesktopPetStateSchema.Type;
+
+export interface DesktopPetBridge {
+  getState: () => Promise<DesktopPetState>;
+  setEnabled: (enabled: boolean) => Promise<DesktopPetState>;
+  setDirectory: (directory: string | null) => Promise<DesktopPetState>;
+  restart: () => Promise<DesktopPetState>;
+  openSettings: () => Promise<boolean>;
+  updateWorkStatus: (input: DesktopPetWorkStatusInput) => Promise<void>;
+  clearWorkStatus: () => Promise<void>;
+  syncBalance: (input: DesktopPetBalancePushInput) => Promise<boolean>;
+  onStateChange: (listener: (state: DesktopPetState) => void) => () => void;
+  onFocusThread: (listener: (event: DesktopPetFocusThreadEvent) => void) => () => void;
+  setFocusReady: (ready: boolean) => Promise<void>;
+}
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1247,6 +1309,7 @@ export interface DesktopBridge {
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
   preview: DesktopPreviewBridge;
+  pet?: DesktopPetBridge;
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;

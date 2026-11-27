@@ -88,6 +88,17 @@ import {
 } from "./methods/legacyLocalStorage.ts";
 import { getWslState, setWslBackendEnabled, setWslDistro, setWslOnly } from "./methods/wsl.ts";
 import {
+  clearPetWorkStatus,
+  getPetState,
+  openPetSettings,
+  restartPet,
+  setPetDirectory,
+  setPetEnabled,
+  setPetFocusReady,
+  syncPetBalance,
+  updatePetWorkStatus,
+} from "./methods/pet.ts";
+import {
   getCliCommandState,
   installCliCommand,
   uninstallCliCommand,
@@ -155,6 +166,16 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setWslBackendEnabled);
   yield* ipc.handle(setWslDistro);
   yield* ipc.handle(setWslOnly);
+
+  yield* ipc.handle(getPetState);
+  yield* ipc.handle(setPetEnabled);
+  yield* ipc.handle(setPetDirectory);
+  yield* ipc.handle(restartPet);
+  yield* ipc.handle(openPetSettings);
+  yield* ipc.handle(updatePetWorkStatus);
+  yield* ipc.handle(clearPetWorkStatus);
+  yield* ipc.handle(syncPetBalance);
+  yield* ipc.handle(setPetFocusReady);
 
   yield* ipc.handle(pickFolder);
   yield* ipc.handle(toLocalBackendPath);

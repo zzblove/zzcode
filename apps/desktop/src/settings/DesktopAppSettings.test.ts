@@ -36,6 +36,8 @@ const DesktopSettingsPatch = Schema.Struct({
   wslMode: Schema.optionalKey(Schema.Literals(["local", "wsl"])),
   wslDistro: Schema.optionalKey(Schema.NullOr(Schema.String)),
   wslOnly: Schema.optionalKey(Schema.Boolean),
+  desktopPetEnabled: Schema.optionalKey(Schema.Boolean),
+  desktopPetDirectory: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const decodeDesktopSettingsPatch = Schema.decodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
@@ -235,6 +237,8 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
+          desktopPetEnabled: false,
+          desktopPetDirectory: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
     ),
@@ -388,6 +392,8 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
+          desktopPetEnabled: false,
+          desktopPetDirectory: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
       { appVersion: "0.0.17-nightly.20260415.1" },
@@ -417,6 +423,8 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
+          desktopPetEnabled: false,
+          desktopPetDirectory: null,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
       { appVersion: "0.0.17-nightly.20260415.1" },
@@ -494,6 +502,29 @@ describe("DesktopSettings", () => {
         const loaded = yield* settings.load;
         assert.equal(loaded.wslBackendEnabled, true);
         assert.equal(loaded.wslDistro, "Ubuntu-22.04");
+      }),
+    ),
+  );
+
+  it.effect("persists desktop pet toggle and trims desktop pet directory", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        const enabled = yield* settings.setDesktopPetEnabled(true);
+        assert.isTrue(enabled.changed);
+        assert.equal(enabled.settings.desktopPetEnabled, true);
+
+        const directory = yield* settings.setDesktopPetDirectory("  E:\\zzb\\T3code\\dsh-pet  ");
+        assert.isTrue(directory.changed);
+        assert.equal(directory.settings.desktopPetDirectory, "E:\\zzb\\T3code\\dsh-pet");
+
+        const reloaded = yield* settings.load;
+        assert.equal(reloaded.desktopPetEnabled, true);
+        assert.equal(reloaded.desktopPetDirectory, "E:\\zzb\\T3code\\dsh-pet");
+
+        const cleared = yield* settings.setDesktopPetDirectory("   ");
+        assert.isTrue(cleared.changed);
+        assert.equal(cleared.settings.desktopPetDirectory, null);
       }),
     ),
   );
