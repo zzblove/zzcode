@@ -3575,13 +3575,20 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
+  // Native Windows builds generate portable V8 bytecode cache files under resources/server-compile-cache;
+  // keep the strict fileLimit budget on the rest of the payload.
+  const compileCacheDir = path.join(resourcesDir, "server-compile-cache");
+  const hasCompileCache =
+    input.fileLimit === undefined && (yield* isFile(path.join(compileCacheDir, "manifest.json")));
+  const compileCacheFileCount = hasCompileCache ? yield* countPayloadFiles(compileCacheDir) : 0;
+  const effectiveFileLimit = fileLimit + compileCacheFileCount;
   const fileCount = yield* countPayloadFiles(packagedAppDir);
-  if (fileCount > fileLimit) {
+  if (fileCount > effectiveFileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",
       packagedAppDir,
       fileCount,
-      fileLimit,
+      fileLimit: effectiveFileLimit,
     });
   }
 
