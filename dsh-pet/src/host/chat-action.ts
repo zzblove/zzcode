@@ -32,7 +32,7 @@ export function chatActionNames(animations: unknown): string[] {
 }
 
 /**
- * 动作指令：与配图指令并列附在 user 正文之后。
+ * 动作指令：与配图指令并列附在 system 提示词末尾。
  *
  * 句式照配图那句写（省略主语、说「做」而不是「让宠物表演」）：模型自己就是宠物，旁白口吻它不会照做。
  *

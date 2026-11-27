@@ -82,7 +82,7 @@ function historyMarkersOf(message: ChatMemoryMessage): string {
   return lines.length === 0 ? '' : '\n' + lines.join('\n');
 }
 
-/** 配图指令：附在 user 正文之后（紧邻回答位置，模型更容易遵守）。
+/** 配图指令：附在 system 静态提示词末尾（跨轮保持前缀不变以命中 KV 缓存）。
  *  交给模型选而不是随机抽：对话有真实上下文（用户输入 + 历史），按语境挑才贴合。 */
 function imageInstruction(pool: MemeEntry[]): string {
   return (
@@ -190,14 +190,13 @@ async function generateWith(ctx: { llm?: unknown }, once: GenerateOnce): Promise
   // 无 reasoning 元数据的模型显式传 off 会被 dsh-llm 判为 UNSUPPORTED_REASONING_EFFORT，
   // 折叠成空流（表现为「模型未返回文本」）。
   const supportsOff = await supportsReasoningOff(ctx, sel.provider, sel.model);
-  // 配图 / 动作：各自的清单非空才把指令附进 user 正文（空 = 该功能关闭）。
+  // 配图 / 动作：各自的清单非空才把指令附进 system 末尾（空 = 该功能关闭），保持静态前缀可跨轮缓存。
   // 顺序固定「配图在前、动作在后」：配图是既有行为，新增的动作排在它后面，不改既有提示词的位置。
   const wantImage = pool.length > 0;
   const wantAction = actions.length > 0;
   const instruction = (wantImage ? imageInstruction(pool) : '') + (wantAction ? actionInstruction(actions) : '');
-  const content: Record<string, unknown>[] = [
-    { type: 'text', text: instruction === '' ? userText : userText + instruction },
-  ];
+  const fullSystem = instruction === '' ? system : system === '' ? instruction.trimStart() : system + instruction;
+  const content: Record<string, unknown>[] = [{ type: 'text', text: userText }];
   // 图片块排在文本块之后：提示词先到、像素后到，模型更容易按提示去看图。
   if (image !== undefined) content.push({ type: 'image', attachment: image });
   const options = {
@@ -214,7 +213,7 @@ async function generateWith(ctx: { llm?: unknown }, once: GenerateOnce): Promise
         source: { kind: 'user' },
       }),
     ],
-    system,
+    system: fullSystem,
     // 不显式限 maxTokens：与碎碎念同因——推理模型把思考计入预算，显式小上限会截断正文；
     // 不传由 dsh-llm 按适配器 defaultMaxTokens 兜底，对话短回复输出仍短。
     temperature: 1,

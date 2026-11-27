@@ -11,7 +11,7 @@ import { chatActionNames } from '../chat-action.ts';
 import { currentEnvironment, type EnvironmentFacts } from '../environment.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { composeSystemPrompt, petPersona } from '../persona.ts';
-import { festivalOf } from '../time-context.ts';
+import { festivalOf, timeContextOf } from '../time-context.ts';
 import { findPetInstance, readAllConfig, removeRoundsByTs, sliceMemoryRounds } from '../config.ts';
 import type { PetImageRef } from '../image-attachment.ts';
 import { limitPool, matchMeme, pickMeme, readMemePool, type MemeEntry } from '../memes.ts';
@@ -69,6 +69,7 @@ interface ChatContext {
   readonly actions: string[];
   readonly list: ChatMemoryMessage[];
   readonly system: string;
+  readonly timeContext: string;
 }
 
 /** 这一句该由哪一端念：取宠物实例的 display 推导（桌面优先）；两端都不显示时为 `undefined`。 */
@@ -145,20 +146,21 @@ export function createChatMemory(deps: ChatMemoryInput) {
   };
 
   /** 某宠物的最终人设 system：实例级 `pets[].whisperPrompt` 优先，没写回落到所属条目的那份。
-   *  拼装在 ./persona（纯函数）：人设正文 + 名字声明 + 一行时间背景，时间每次现算；
-   *  对话路径传 `{ historyTimes: true }` 追加【历史】说明，碎碎念没有历史，不传。
-   *  `env` 是城市与天气：对话、碎碎念、梦话都传——它们说的是同一只宠物此刻的处境。
+   *  拼装在 ./persona（纯函数）：人设正文 + 名字声明 +（可选）时间背景 + 历史时间说明；
+   *  碎碎念/梦话保留时间背景，对话路径通过 `includeTime: false` 把【当下】挪到当轮 user 消息以保 KV 前缀缓存。
+   *  `env` 是城市与天气：碎碎念/梦话进时间行，对话由 readContext 放到当轮 user 消息。
    *  收 `findPetInstance` 的命中结果而不是 (petId, cfg)：调用方都已解析过，再查只会多一处
    *  「查不到就兜底 main」的不可达分支。 */
   const petSystemPrompt = (
     found: { conf: Record<string, unknown>; pet: Record<string, unknown> },
-    options: { historyTimes?: boolean; env?: EnvironmentFacts } = {},
+    options: { historyTimes?: boolean; includeTime?: boolean; env?: EnvironmentFacts; now?: Date } = {},
   ): string =>
     composeSystemPrompt({
       prompt: petPersona(found.conf, found.pet),
       name: String(found.pet.name ?? ''),
       id: String(found.pet.id ?? ''),
-      now: new Date(),
+      now: options.now ?? new Date(),
+      ...(options.includeTime !== undefined ? { includeTime: options.includeTime } : {}),
       ...(options.historyTimes === true ? { historyTimes: true } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
     });
@@ -324,7 +326,7 @@ export function createChatMemory(deps: ChatMemoryInput) {
     return true;
   };
 
-  /** 读本轮上下文：配置、配图池、动作名、最近历史与人设。宠物不存在时返回 `null`。 */
+  /** 读本轮上下文：配置、配图池、动作名、最近历史、静态人设与此刻时间背景。宠物不存在时返回 `null`。 */
   const readContext = async (petId: string, env: EnvironmentFacts): Promise<ChatContext | null> => {
     const cfg = readAllConfig(configPaths);
     const found = findPetInstance(cfg, petId);
@@ -349,10 +351,12 @@ export function createChatMemory(deps: ChatMemoryInput) {
       existing && Array.isArray(existing.messages)
         ? sliceMemoryRounds(existing.messages, memoryRounds(found.conf))
         : [];
-    // 人设：实例级 whisperPrompt 优先，没写回落所属条目（与碎碎念同一拼装）。
-    // 有历史才追加【历史】段：没有历史时那段话在描述不存在的前缀，只会误导模型。
-    const system = petSystemPrompt(found, { historyTimes: list.length > 0, env });
-    return { cfg, found, pool, actions, list, system };
+    // 对话 system 保持跨轮静态（人设 + 名字 + 固定【历史】说明），把每分钟都会变的【当下】放到当轮 user 消息里，
+    // 避免首轮到第二轮或跨分钟时打断上游 KV 前缀缓存。
+    const now = new Date();
+    const system = petSystemPrompt(found, { historyTimes: true, includeTime: false, now });
+    const timeContext = timeContextOf(now, env);
+    return { cfg, found, pool, actions, list, system, timeContext };
   };
 
   /**
@@ -419,7 +423,7 @@ export function createChatMemory(deps: ChatMemoryInput) {
     // 读上下文只占一次短锁：召回与模型调用都在锁外。
     const context = await withMemoryLock(() => readContext(petId, env));
     if (context === null) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId };
-    const { cfg, found, pool, actions, list, system } = context;
+    const { cfg, found, pool, actions, list, system, timeContext } = context;
     // 记忆实现：配置里的 id 决定用谁；未注册的 id 在解析时就回落内置，这里补一条日志说明。
     const memoryConf = found.conf.memory;
     const configuredId = String(
@@ -437,10 +441,12 @@ export function createChatMemory(deps: ChatMemoryInput) {
       );
     }
     // 记忆：核心先拼一份完整请求体，provider 可整份替换，也可原样交回。
+    // 动态时间背景仅拼进当轮发送文本（不落盘、不污染历史消息），避免每分钟失效前面的缓存前缀。
+    const userTurnText = timeContext === '' ? text : timeContext + '\n\n' + text;
     const prepared: ChatRequest = {
       system,
       history: list.map(({ role, content, ts }) => ({ role, content, ts })),
-      userText: text,
+      userText: userTurnText,
     };
     const festival = festivalOf(new Date());
     const body =

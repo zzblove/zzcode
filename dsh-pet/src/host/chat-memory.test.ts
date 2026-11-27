@@ -382,30 +382,90 @@ describe('createChatMemory —— 对话动作联动', () => {
   });
 });
 
+/** 断言本轮 user 正文只带【当下】前缀与用户原话（不混入指令目录或记忆证据）。 */
+function assertTimedUserText(actual: string, rawUserText: string): void {
+  assert.ok(actual.startsWith('【当下】'), `本轮 user 应以【当下】开头，实际：${JSON.stringify(actual)}`);
+  assert.ok(actual.endsWith('\n\n' + rawUserText), `本轮 user 应以原话结尾，实际：${JSON.stringify(actual)}`);
+  assert.equal(actual.includes('长期记忆'), false, '无召回时不应出现长期记忆证据块');
+}
+
 describe('createChatMemory —— 提示词注入（配图 / 动作各自独立）', () => {
-  test('两个开关都开：user 正文同时带配图清单与动作清单', async () => {
+  test('两个开关都开：配图清单与动作清单注入 system，【当下】放在当轮 user 前缀', async () => {
     const ws = tempWorkspace({ chatImageEnabled: true, memes: { 可爱: '卖萌立绘' } });
     mkdirSync(ws.memeDir, { recursive: true });
     writeFileSync(join(ws.memeDir, '可爱.png'), '');
     const captured: Record<string, unknown>[] = [];
     try {
       await createMemory('在的', ws, ws.memeDir, undefined, captured).chatWithPet('main', '在吗');
+      const system = String(captured[0]?.system ?? '');
       const text = userTextOf(captured[0]);
-      assert.ok(text.includes('[配图]'), '应注入配图指令');
-      assert.ok(text.includes('[动作]'), '应注入动作指令');
-      assert.ok(text.includes('- 可爱：卖萌立绘'), '配图清单要带上描述');
-      assert.ok(text.includes('- 优雅女仆舞'), '动作清单要带上名字');
+      assert.ok(system.includes('[配图]'), 'system 应注入配图指令');
+      assert.ok(system.includes('[动作]'), 'system 应注入动作指令');
+      assert.ok(system.includes('- 可爱：卖萌立绘'), '配图清单要带上描述');
+      assert.ok(system.includes('- 优雅女仆舞'), '动作清单要带上名字');
+      assert.equal(system.includes('【当下】'), false, '动态时间背景不得放在 system 前缀中');
+      assert.equal(text.includes('[配图]'), false, 'user 正文不得携带配图清单');
+      assert.equal(text.includes('[动作]'), false, 'user 正文不得携带动作清单');
+      assertTimedUserText(text, '在吗');
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }
   });
 
-  test('两个开关都关：user 正文只有用户原话', async () => {
+  test('两个开关都关：system 不带配图/动作也不带【当下】，当轮 user 仅带【当下】与用户原话', async () => {
     const ws = tempWorkspace({ chatImageEnabled: false, chatAnimationEnabled: false });
     const captured: Record<string, unknown>[] = [];
     try {
       await createMemory('在的', ws, undefined, undefined, captured).chatWithPet('main', '在吗');
-      assert.equal(userTextOf(captured[0]), '在吗');
+      const system = String(captured[0]?.system ?? '');
+      const text = userTextOf(captured[0]);
+      assert.equal(system.includes('[配图]'), false);
+      assert.equal(system.includes('[动作]'), false);
+      assert.equal(system.includes('【当下】'), false);
+      assertTimedUserText(text, '在吗');
+    } finally {
+      rmSync(ws.dir, { recursive: true, force: true });
+    }
+  });
+
+  test('连续多轮对话：system 前缀逐字节一致，历史回放与 memory.json 保持干净原话', async () => {
+    const ws = tempWorkspace({ chatImageEnabled: true, memes: { 可爱: '卖萌立绘' } });
+    mkdirSync(ws.memeDir, { recursive: true });
+    writeFileSync(join(ws.memeDir, '可爱.png'), '');
+    const captured: Record<string, unknown>[] = [];
+    const memory = createMemory('在的', ws, ws.memeDir, undefined, captured);
+    try {
+      const r1 = await memory.chatWithPet('main', '你好');
+      const r2 = await memory.chatWithPet('main', '我有点饿了');
+      assert.equal(r1.ok, true);
+      assert.equal(r2.ok, true);
+      assert.equal(captured.length, 2);
+      const sys1 = String(captured[0]?.system ?? '');
+      const sys2 = String(captured[1]?.system ?? '');
+      assert.equal(sys1, sys2, '第一轮与第二轮的 system 提示词必须逐字节一致以命中 KV 缓存');
+      assert.ok(sys1.includes('【历史】'), '首轮即应包含【历史】说明，避免第二轮才追加破坏前缀');
+      assert.ok(sys1.includes('[配图]'));
+      assert.ok(sys1.includes('[动作]'));
+      assert.equal(sys1.includes('【当下】'), false);
+
+      const turn2Messages = captured[1]?.messages as Array<{
+        role: string;
+        content: Array<{ type: string; text?: string }>;
+      }>;
+      assert.equal(turn2Messages.length, 3);
+      assert.equal(turn2Messages[0]?.role, 'user');
+      assert.equal(turn2Messages[0]?.content[0]?.text, '你好', '回放的历史 user 消息不得带【当下】或清单');
+      assert.equal(turn2Messages[1]?.role, 'assistant');
+      assert.equal(turn2Messages[1]?.content[0]?.text, '在的');
+      assert.equal(turn2Messages[2]?.role, 'user');
+      assertTimedUserText(turn2Messages[2]?.content[0]?.text ?? '', '我有点饿了');
+
+      const saved = readMessages(ws.userRoot);
+      assert.deepEqual(
+        saved.map((m) => m.content),
+        ['你好', '在的', '我有点饿了', '在的'],
+        'memory.json 必须只保存干净的原话',
+      );
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }
@@ -491,7 +551,7 @@ describe('createChatMemory —— 第三方记忆提供者', () => {
       const messages = captured[0]?.messages as Array<{ content: Array<{ type: string; text?: string }> }>;
       const last = messages[messages.length - 1];
       assert.equal(last?.content.length, 1, '没有召回时本轮只有一个 text 块');
-      assert.equal(last?.content[0]?.text, '在吗');
+      assertTimedUserText(last?.content[0]?.text ?? '', '在吗');
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }
@@ -535,7 +595,7 @@ describe('createChatMemory —— 第三方记忆提供者', () => {
     try {
       const r = await createMemory('在的', ws, undefined, undefined, captured).chatWithPet('main', '在吗');
       assert.equal(r.ok, true);
-      assert.equal(userTextOf(captured[0]), '在吗');
+      assertTimedUserText(userTextOf(captured[0]), '在吗');
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }
@@ -552,7 +612,7 @@ describe('createChatMemory —— 第三方记忆提供者', () => {
     try {
       const r = await createMemory('在的', ws, undefined, undefined, captured).chatWithPet('main', '在吗');
       assert.equal(r.ok, true);
-      assert.equal(userTextOf(captured[0]), '在吗');
+      assertTimedUserText(userTextOf(captured[0]), '在吗');
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }
@@ -568,7 +628,7 @@ describe('createChatMemory —— 第三方记忆提供者', () => {
     const captured: Record<string, unknown>[] = [];
     try {
       await createMemory('在的', ws, undefined, undefined, captured).chatWithPet('main', '在吗');
-      assert.equal(userTextOf(captured[0]), '在吗');
+      assertTimedUserText(userTextOf(captured[0]), '在吗');
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }
@@ -589,7 +649,7 @@ describe('createChatMemory —— 第三方记忆提供者', () => {
     try {
       const r = await createMemory('在的', ws, undefined, undefined, captured).chatWithPet('main', '在吗');
       assert.equal(r.ok, true);
-      assert.equal(userTextOf(captured[0]), '在吗');
+      assertTimedUserText(userTextOf(captured[0]), '在吗');
     } finally {
       rmSync(ws.dir, { recursive: true, force: true });
     }

@@ -78,7 +78,7 @@ describe('chatActionNames —— 对话联动的动作范围（只有 categories
   });
 });
 
-describe('actionInstruction —— 注入 user 正文的动作指令', () => {
+describe('actionInstruction —— 注入 system 提示词的动作指令', () => {
   test('与配图同句式：可选、按语境挑、没有合适的就不写', () => {
     const text = actionInstruction(['优雅女仆舞']);
     assert.ok(text.includes('[动作]'), '必须有 [动作] 段');

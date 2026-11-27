@@ -120,6 +120,46 @@ describe('composeSystemPrompt —— 分段拼装', () => {
     assert.match(b, /晚上/);
     assert.notEqual(a, b);
   });
+
+  test('includeTime=false：省略【当下】，仍保留【历史】（跨分钟与不同环境完全一致）', () => {
+    const a = composeSystemPrompt({
+      prompt: '你是小女仆',
+      name: '蓝毛',
+      id: 'main',
+      now: new Date(2026, 9, 21, 9, 0),
+      includeTime: false,
+      historyTimes: true,
+      env: { city: '南昌市' },
+    });
+    const b = composeSystemPrompt({
+      prompt: '你是小女仆',
+      name: '蓝毛',
+      id: 'main',
+      now: new Date(2026, 9, 21, 21, 59),
+      includeTime: false,
+      historyTimes: true,
+      env: { city: '北京市' },
+    });
+    assert.equal(a, b, '跨分钟和跨天气下静态 system 必须逐字节一致');
+    const lines = a.split('\n');
+    assert.equal(lines.length, 3);
+    assert.equal(lines[0], '你是小女仆');
+    assert.equal(lines[1], '你的名字是“蓝毛”。');
+    assert.ok(lines[2].startsWith('【历史】'), 'includeTime=false 时仍应在有效时间下保留【历史】');
+    assert.ok(!a.includes('【当下】'), 'includeTime=false 时不得在 system 中出现【当下】');
+  });
+
+  test('includeTime=false 且时间非法：同样省略【历史】', () => {
+    const out = composeSystemPrompt({
+      prompt: '你是小女仆',
+      name: '蓝毛',
+      id: 'main',
+      now: new Date('nope'),
+      includeTime: false,
+      historyTimes: true,
+    });
+    assert.equal(out, '你是小女仆\n你的名字是“蓝毛”。');
+  });
 });
 
 describe('composeSystemPrompt —— 环境段（城市与天气）', () => {
