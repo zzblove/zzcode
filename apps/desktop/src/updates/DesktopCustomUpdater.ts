@@ -30,12 +30,22 @@ import {
   buildDshPetRepoCandidates,
   buildT3CodeRepoCandidates,
   getEnvIgnoreCase,
+  isAutoMergeableI18nCatalogPath,
   mergeEnvOverrides,
+  mergeThreeWayJsonCatalog,
   parseAheadBehind,
   parseCommitSummaries,
   parseConflictFiles,
   resolveLatestWindowsInstaller,
 } from "./DesktopCustomUpdater.logic.ts";
+
+const MAX_REBASE_AUTO_MERGE_ROUNDS = 30;
+const GIT_NON_INTERACTIVE_ENV: Readonly<Record<string, string>> = {
+  GIT_EDITOR: ":",
+  EDITOR: ":",
+  GIT_SEQUENCE_EDITOR: ":",
+  GIT_TERMINAL_PROMPT: "0",
+};
 
 const { logInfo: logCustomUpdateInfo, logWarning: logCustomUpdateWarning } =
   DesktopObservability.makeComponentLogger("desktop-custom-updater");
@@ -100,6 +110,15 @@ function removeFileSafe(filePath: string): void {
       NodeFS.unlinkSync(filePath);
     }
   } catch {}
+}
+
+function writeFileSafe(filePath: string, content: string): boolean {
+  try {
+    NodeFS.writeFileSync(filePath, content, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function listReleaseEntriesSafe(
@@ -567,25 +586,14 @@ const make = Effect.gen(function* () {
       label: `git rev-parse old HEAD (${id})`,
     })).stdout.trim();
 
-    appendLog(`\n$ git rebase origin/main (${id})\n`);
-    const rebaseResult = yield* runExec({
-      command: "git",
-      args: ["rebase", "origin/main"],
-      cwd: directory,
-      streamLog: true,
-    });
-
-    if (rebaseResult.code !== 0) {
-      const conflictsRes = yield* runExec({
-        command: "git",
-        args: ["diff", "--name-only", "--diff-filter=U"],
-        cwd: directory,
-      });
-      const conflictFiles = parseConflictFiles(conflictsRes.stdout);
+    const abortAndFailConflict = Effect.fn("abortAndFailConflict")(function* (
+      conflictFiles: ReadonlyArray<string>,
+    ) {
       yield* runExec({
         command: "git",
         args: ["rebase", "--abort"],
         cwd: directory,
+        envOverrides: GIT_NON_INTERACTIVE_ENV,
         streamLog: true,
       });
       return yield* Effect.fail(
@@ -597,6 +605,88 @@ const make = Effect.gen(function* () {
           conflictFiles,
         ),
       );
+    });
+
+    appendLog(`\n$ git rebase origin/main (${id})\n`);
+    let rebaseResult = yield* runExec({
+      command: "git",
+      args: ["rebase", "origin/main"],
+      cwd: directory,
+      envOverrides: GIT_NON_INTERACTIVE_ENV,
+      streamLog: true,
+    });
+
+    for (let round = 0; rebaseResult.code !== 0; round++) {
+      const conflictsRes = yield* runExec({
+        command: "git",
+        args: ["-c", "core.quotepath=false", "diff", "--name-only", "--diff-filter=U"],
+        cwd: directory,
+      });
+      const conflictFiles = parseConflictFiles(conflictsRes.stdout);
+
+      if (
+        id !== "t3code" ||
+        conflictFiles.length === 0 ||
+        !conflictFiles.every(isAutoMergeableI18nCatalogPath) ||
+        round >= MAX_REBASE_AUTO_MERGE_ROUNDS
+      ) {
+        return yield* abortAndFailConflict(conflictFiles);
+      }
+
+      for (const file of conflictFiles) {
+        const baseRes = yield* runExec({
+          command: "git",
+          args: ["show", `:1:${file}`],
+          cwd: directory,
+        });
+        const ontoRes = yield* runExec({
+          command: "git",
+          args: ["show", `:2:${file}`],
+          cwd: directory,
+        });
+        const theirsRes = yield* runExec({
+          command: "git",
+          args: ["show", `:3:${file}`],
+          cwd: directory,
+        });
+        if (baseRes.code !== 0 || ontoRes.code !== 0 || theirsRes.code !== 0) {
+          return yield* abortAndFailConflict(conflictFiles);
+        }
+
+        const merged = mergeThreeWayJsonCatalog({
+          base: baseRes.stdout,
+          onto: ontoRes.stdout,
+          theirs: theirsRes.stdout,
+        });
+        if (merged === null) {
+          return yield* abortAndFailConflict(conflictFiles);
+        }
+
+        const targetPath = path.join(directory, ...file.split("/"));
+        if (!writeFileSafe(targetPath, merged)) {
+          return yield* abortAndFailConflict(conflictFiles);
+        }
+
+        const addRes = yield* runExec({
+          command: "git",
+          args: ["add", "--", file],
+          cwd: directory,
+        });
+        if (addRes.code !== 0) {
+          return yield* abortAndFailConflict(conflictFiles);
+        }
+      }
+
+      appendLog(
+        `\nAuto-merged ${conflictFiles.length} i18n catalog conflict(s); continuing rebase...\n`,
+      );
+      rebaseResult = yield* runExec({
+        command: "git",
+        args: ["rebase", "--continue"],
+        cwd: directory,
+        envOverrides: GIT_NON_INTERACTIVE_ENV,
+        streamLog: true,
+      });
     }
 
     const newHead = (yield* runExecChecked({

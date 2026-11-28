@@ -2,6 +2,86 @@ import type { DesktopCustomUpdateCommitSummary } from "@t3tools/contracts";
 
 const CUSTOM_UPDATE_LOG_MAX_CHARS = 12_000;
 const CUSTOM_UPDATE_MAX_COMMITS = 20;
+const AUTO_MERGE_I18N_CATALOG_PATH_RE =
+  /^apps\/(?:web|desktop|mobile)\/src\/i18n\/translations\/[^/]+\.json$/;
+
+function parsePlainJsonObject(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function jsonValueEquals(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/**
+ * Return true if `filePath` is a generated GT translation catalog JSON under
+ * `apps/{web,desktop,mobile}/src/i18n/translations/*.json`.
+ */
+export function isAutoMergeableI18nCatalogPath(filePath: string): boolean {
+  const normalized = filePath.trim().replaceAll("\\", "/");
+  return AUTO_MERGE_I18N_CATALOG_PATH_RE.test(normalized);
+}
+
+/**
+ * Perform a key-level 3-way merge of a translation catalog JSON object.
+ *
+ * Preserves all upstream (`onto`) additions, edits, and deletions while applying
+ * disjoint `base -> theirs` changes; returns `null` on conflicting key edits,
+ * modify/delete conflicts, or invalid JSON objects.
+ */
+export function mergeThreeWayJsonCatalog(input: {
+  readonly base: string;
+  readonly onto: string;
+  readonly theirs: string;
+}): string | null {
+  const base = parsePlainJsonObject(input.base);
+  const onto = parsePlainJsonObject(input.onto);
+  const theirs = parsePlainJsonObject(input.theirs);
+  if (!base || !onto || !theirs) {
+    return null;
+  }
+
+  const result: Record<string, unknown> = { ...onto };
+
+  for (const [key, theirsValue] of Object.entries(theirs)) {
+    if (!Object.hasOwn(base, key)) {
+      if (Object.hasOwn(onto, key) && !jsonValueEquals(onto[key], theirsValue)) {
+        return null;
+      }
+      result[key] = theirsValue;
+      continue;
+    }
+
+    if (!jsonValueEquals(base[key], theirsValue)) {
+      if (!Object.hasOwn(onto, key)) {
+        return null;
+      }
+      if (!jsonValueEquals(onto[key], base[key]) && !jsonValueEquals(onto[key], theirsValue)) {
+        return null;
+      }
+      result[key] = theirsValue;
+    }
+  }
+
+  for (const key of Object.keys(base)) {
+    if (!Object.hasOwn(theirs, key)) {
+      if (Object.hasOwn(onto, key) && !jsonValueEquals(onto[key], base[key])) {
+        return null;
+      }
+      delete result[key];
+    }
+  }
+
+  return `${JSON.stringify(result, null, 2)}\n`;
+}
 
 export function buildT3CodeRepoCandidates(input: {
   readonly configuredDirectory: string | null;
