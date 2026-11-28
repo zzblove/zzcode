@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Orchestrates local git/pnpm/vp/packaging subprocesses.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -27,8 +28,10 @@ import * as DesktopPetManager from "../pet/DesktopPetManager.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import {
   appendUpdateLogTail,
+  backfillMissingLocaleCatalogKeys,
   buildDshPetRepoCandidates,
   buildT3CodeRepoCandidates,
+  compareLocaleCatalogToSource,
   getEnvIgnoreCase,
   isAutoMergeableI18nCatalogPath,
   mergeEnvOverrides,
@@ -119,6 +122,104 @@ function writeFileSafe(filePath: string, content: string): boolean {
   } catch {
     return false;
   }
+}
+
+function readFileSafe(filePath: string): string | null {
+  try {
+    return NodeFS.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function mkdtempSafe(prefix: string): string | null {
+  try {
+    return NodeFS.mkdtempSync(prefix);
+  } catch {
+    return null;
+  }
+}
+
+function rmDirSafe(dirPath: string): void {
+  try {
+    NodeFS.rmSync(dirPath, { recursive: true, force: true });
+  } catch {}
+}
+
+function parseJsonRecordSafe(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+interface GtConfigData {
+  readonly defaultLocale: string;
+  readonly locales: ReadonlyArray<string>;
+  readonly outputTemplate: string;
+  readonly rawConfig: Record<string, unknown>;
+}
+
+function parseGtConfigSafe(raw: string): GtConfigData | null {
+  const parsed = parseJsonRecordSafe(raw);
+  if (!parsed) return null;
+  const files = parsed.files as { readonly gt?: { readonly output?: unknown } } | undefined;
+  if (
+    typeof parsed.defaultLocale !== "string" ||
+    !Array.isArray(parsed.locales) ||
+    !parsed.locales.every((item): item is string => typeof item === "string") ||
+    typeof files?.gt?.output !== "string"
+  ) {
+    return null;
+  }
+  return {
+    defaultLocale: parsed.defaultLocale,
+    locales: parsed.locales,
+    outputTemplate: files.gt.output,
+    rawConfig: parsed,
+  };
+}
+
+function stringifyTmpGtConfigSafe(
+  rawConfig: Record<string, unknown>,
+  tmpOutput: string,
+): string | null {
+  try {
+    return JSON.stringify({
+      ...rawConfig,
+      locales: [],
+      files: { gt: { output: tmpOutput } },
+    });
+  } catch {
+    return null;
+  }
+}
+
+function findGeneratedSourceProblems(
+  sourceObj: Record<string, unknown>,
+  generatedObj: Record<string, unknown>,
+  app: string,
+  defaultLocale: string,
+): ReadonlyArray<string> {
+  const problems: string[] = [];
+  for (const [key, value] of Object.entries(generatedObj)) {
+    if (!Object.hasOwn(sourceObj, key)) {
+      problems.push(`${app}: ${key} is missing from ${defaultLocale}.json`);
+    } else if (JSON.stringify(sourceObj[key]) !== JSON.stringify(value)) {
+      problems.push(`${app}: ${defaultLocale}.json differs for ${key}`);
+    }
+  }
+  for (const key of Object.keys(sourceObj)) {
+    if (!Object.hasOwn(generatedObj, key)) {
+      problems.push(`${app}: ${key} in ${defaultLocale}.json is stale`);
+    }
+  }
+  return problems;
 }
 
 function listReleaseEntriesSafe(
@@ -1024,19 +1125,190 @@ const make = Effect.gen(function* () {
             });
           }
 
+          const backfillMissingCustomLocaleKeys = Effect.fn(
+            "desktop.customUpdater.backfillMissingCustomLocaleKeys",
+          )(function* (rootDir: string) {
+            const changedRelPaths: string[] = [];
+            for (const appRel of ["apps/web", "apps/desktop"] as const) {
+              const appDir = path.join(rootDir, ...appRel.split("/"));
+              const configRaw = readFileSafe(path.join(appDir, "gt.config.json"));
+              const config = configRaw ? parseGtConfigSafe(configRaw) : null;
+              if (!config) continue;
+
+              const sourceRel = config.outputTemplate.replace("[locale]", config.defaultLocale);
+              const sourceRaw = readFileSafe(path.join(appDir, ...sourceRel.split("/")));
+              if (sourceRaw === null) continue;
+
+              for (const locale of config.locales) {
+                const localeRel = config.outputTemplate.replace("[locale]", locale);
+                const localePath = path.join(appDir, ...localeRel.split("/"));
+                const localeRaw = readFileSafe(localePath);
+                if (localeRaw === null) continue;
+
+                const backfilled = backfillMissingLocaleCatalogKeys({
+                  source: sourceRaw,
+                  locale: localeRaw,
+                });
+                if (!backfilled || backfilled.addedKeys.length === 0) continue;
+
+                if (!writeFileSafe(localePath, backfilled.content)) {
+                  return yield* Effect.fail(
+                    new CustomUpdateStepError(
+                      `Failed to write backfilled i18n catalog ${appRel}/${localeRel}.`,
+                      "command",
+                    ),
+                  );
+                }
+                changedRelPaths.push(`${appRel}/${localeRel}`.replaceAll("\\", "/"));
+                appendLog(
+                  `Backfilled ${backfilled.addedKeys.length} missing custom key(s) into ${appRel}/${localeRel}.\n`,
+                );
+              }
+            }
+
+            if (changedRelPaths.length > 0) {
+              yield* runExecChecked({
+                command: "git",
+                args: ["add", "--", ...changedRelPaths],
+                cwd: rootDir,
+                label: "git add (i18n backfill)",
+              });
+              yield* runExecChecked({
+                command: "git",
+                args: [
+                  "commit",
+                  "--no-verify",
+                  "-m",
+                  "chore(i18n): backfill missing custom locale keys",
+                ],
+                cwd: rootDir,
+                label: "git commit (i18n backfill)",
+                envOverrides: GIT_NON_INTERACTIVE_ENV,
+                streamLog: true,
+              });
+            }
+          });
+
+          const verifyDesktopI18nCatalogs = Effect.fn(
+            "desktop.customUpdater.verifyDesktopI18nCatalogs",
+          )(function* (
+            rootDir: string,
+            envOverrides: Readonly<Record<string, string | undefined>>,
+          ) {
+            const targets: ReadonlyArray<{
+              readonly app: string;
+              readonly args: ReadonlyArray<string>;
+            }> = [
+              { app: "apps/web", args: ["node_modules/gt/bin/main.js", "generate"] },
+              { app: "apps/desktop", args: ["scripts/i18n-generate.mjs"] },
+            ];
+            const problems: string[] = [];
+
+            for (const target of targets) {
+              const appDir = path.join(rootDir, ...target.app.split("/"));
+              const configRaw = readFileSafe(path.join(appDir, "gt.config.json"));
+              const config = configRaw ? parseGtConfigSafe(configRaw) : null;
+              if (!config) {
+                problems.push(`${target.app}: unable to parse gt.config.json`);
+                continue;
+              }
+
+              const sourceRel = config.outputTemplate.replace("[locale]", config.defaultLocale);
+              const sourceRaw = readFileSafe(path.join(appDir, ...sourceRel.split("/")));
+              const sourceObj = sourceRaw ? parseJsonRecordSafe(sourceRaw) : null;
+              if (sourceRaw === null || !sourceObj) {
+                problems.push(`${target.app}: unable to read ${sourceRel}`);
+                continue;
+              }
+
+              const tmpDir = mkdtempSafe(path.join(NodeOS.tmpdir(), "t3code-i18n-check-"));
+              if (!tmpDir) {
+                problems.push(`${target.app}: failed to create temporary directory`);
+                continue;
+              }
+
+              const runCheck = Effect.gen(function* () {
+                const tmpConfigPath = path.join(tmpDir, "gt.config.json");
+                const tmpOutput = `${tmpDir.replaceAll("\\", "/")}/[locale].json`;
+                const tmpConfigText = stringifyTmpGtConfigSafe(config.rawConfig, tmpOutput);
+                if (tmpConfigText === null || !writeFileSafe(tmpConfigPath, tmpConfigText)) {
+                  problems.push(`${target.app}: failed to write temporary gt config`);
+                  return;
+                }
+
+                const gtRes = yield* runExec({
+                  command: "node",
+                  args: [...target.args, "--config", tmpConfigPath],
+                  cwd: appDir,
+                  envOverrides,
+                });
+                if (gtRes.code !== 0) {
+                  const detail = (gtRes.stderr || gtRes.stdout).trim();
+                  problems.push(`${target.app}: gt generate failed (${detail})`);
+                  return;
+                }
+
+                const generatedRaw = readFileSafe(
+                  path.join(tmpDir, `${config.defaultLocale}.json`),
+                );
+                const generatedObj = generatedRaw ? parseJsonRecordSafe(generatedRaw) : null;
+                if (!generatedObj) {
+                  problems.push(
+                    `${target.app}: failed to read generated ${config.defaultLocale}.json`,
+                  );
+                  return;
+                }
+
+                problems.push(
+                  ...findGeneratedSourceProblems(
+                    sourceObj,
+                    generatedObj,
+                    target.app,
+                    config.defaultLocale,
+                  ),
+                );
+              }).pipe(Effect.ensuring(Effect.sync(() => rmDirSafe(tmpDir))));
+
+              yield* runCheck;
+
+              for (const locale of config.locales) {
+                const localeRel = config.outputTemplate.replace("[locale]", locale);
+                const localeRaw = readFileSafe(path.join(appDir, ...localeRel.split("/")));
+                if (localeRaw === null) {
+                  problems.push(`${target.app}: missing locale catalog ${locale}.json`);
+                  continue;
+                }
+                const diff = compareLocaleCatalogToSource({ source: sourceRaw, locale: localeRaw });
+                if (!diff) {
+                  problems.push(`${target.app}: ${locale}.json is invalid JSON`);
+                  continue;
+                }
+                for (const key of diff.missing) {
+                  problems.push(`${target.app}: ${locale}.json is missing ${key}`);
+                }
+                for (const key of diff.extra) {
+                  problems.push(`${target.app}: ${locale}.json has extra key ${key}`);
+                }
+              }
+            }
+
+            if (problems.length > 0) {
+              const preview = problems.slice(0, 10).join(" | ");
+              const extraCount = problems.length > 10 ? ` (+${problems.length - 10} more)` : "";
+              return yield* Effect.fail(
+                new CustomUpdateStepError(`i18n-check: ${preview}${extraCount}`, "command"),
+              );
+            }
+            appendLog("i18n catalogs match the source in apps/web, apps/desktop.\n");
+          });
+
           yield* updateState({
             phase: "verifying",
             activeTarget: "t3code",
             stepMessage: "Verifying i18n and TypeScript across packages...",
           });
-          yield* runExecChecked({
-            command: "node",
-            args: ["scripts/i18n-check.ts"],
-            cwd: repoDir,
-            label: "i18n-check",
-            envOverrides: cmdEnv,
-            streamLog: true,
-          });
+          yield* backfillMissingCustomLocaleKeys(repoDir);
+          yield* verifyDesktopI18nCatalogs(repoDir, cmdEnv);
           for (const targetPkg of [
             "@t3tools/contracts#typecheck",
             "@t3tools/desktop#typecheck",

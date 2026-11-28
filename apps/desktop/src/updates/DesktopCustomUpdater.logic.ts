@@ -83,6 +83,54 @@ export function mergeThreeWayJsonCatalog(input: {
   return `${JSON.stringify(result, null, 2)}\n`;
 }
 
+/**
+ * Copy missing keys from `source` (English catalog) into `locale` without
+ * modifying any existing translated keys.
+ */
+export function backfillMissingLocaleCatalogKeys(input: {
+  readonly source: string;
+  readonly locale: string;
+}): { readonly content: string; readonly addedKeys: ReadonlyArray<string> } | null {
+  const source = parsePlainJsonObject(input.source);
+  const locale = parsePlainJsonObject(input.locale);
+  if (!source || !locale) {
+    return null;
+  }
+
+  const result: Record<string, unknown> = { ...locale };
+  const addedKeys: string[] = [];
+  for (const [key, value] of Object.entries(source)) {
+    if (!Object.hasOwn(result, key)) {
+      result[key] = value;
+      addedKeys.push(key);
+    }
+  }
+
+  return {
+    content: `${JSON.stringify(result, null, 2)}\n`,
+    addedKeys,
+  };
+}
+
+/**
+ * Compare a locale catalog against the source (`en.json`) catalog and return
+ * missing and extra keys.
+ */
+export function compareLocaleCatalogToSource(input: {
+  readonly source: string;
+  readonly locale: string;
+}): { readonly missing: ReadonlyArray<string>; readonly extra: ReadonlyArray<string> } | null {
+  const source = parsePlainJsonObject(input.source);
+  const locale = parsePlainJsonObject(input.locale);
+  if (!source || !locale) {
+    return null;
+  }
+
+  const missing = Object.keys(source).filter((key) => !Object.hasOwn(locale, key));
+  const extra = Object.keys(locale).filter((key) => !Object.hasOwn(source, key));
+  return { missing, extra };
+}
+
 export function buildT3CodeRepoCandidates(input: {
   readonly configuredDirectory: string | null;
   readonly envDirectory?: string | null;

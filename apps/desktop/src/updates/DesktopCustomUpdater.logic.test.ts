@@ -5,8 +5,10 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   appendUpdateLogTail,
+  backfillMissingLocaleCatalogKeys,
   buildDshPetRepoCandidates,
   buildT3CodeRepoCandidates,
+  compareLocaleCatalogToSource,
   getEnvIgnoreCase,
   isAutoMergeableI18nCatalogPath,
   mergeEnvOverrides,
@@ -199,5 +201,55 @@ describe("DesktopCustomUpdater.logic", () => {
     // Malformed JSON or non-object root
     assert.isNull(mergeThreeWayJsonCatalog({ base: "{", onto: "{}", theirs: "{}" }));
     assert.isNull(mergeThreeWayJsonCatalog({ base: "[]", onto: "{}", theirs: "{}" }));
+  });
+
+  it("backfills missing locale catalog keys without overwriting existing translations", () => {
+    const source = JSON.stringify({
+      existing: "Existing EN",
+      missingA: "Missing A",
+      missingB: ["Missing B", { v: 1 }],
+    });
+    const locale = JSON.stringify({
+      existing: "Istniejący PL",
+    });
+
+    const backfilled = backfillMissingLocaleCatalogKeys({ source, locale });
+    assert.isNotNull(backfilled);
+    assert.deepEqual(backfilled.addedKeys, ["missingA", "missingB"]);
+    assert.isTrue(backfilled.content.endsWith("\n"));
+    assert.deepEqual(JSON.parse(backfilled.content), {
+      existing: "Istniejący PL",
+      missingA: "Missing A",
+      missingB: ["Missing B", { v: 1 }],
+    });
+
+    const unchanged = backfillMissingLocaleCatalogKeys({ source, locale: backfilled.content });
+    assert.isNotNull(unchanged);
+    assert.deepEqual(unchanged.addedKeys, []);
+
+    assert.isNull(backfillMissingLocaleCatalogKeys({ source: "{", locale }));
+    assert.isNull(backfillMissingLocaleCatalogKeys({ source, locale: "[]" }));
+  });
+
+  it("compares a locale catalog against source and reports missing or extra keys", () => {
+    const source = JSON.stringify({ a: "1", b: "2" });
+    assert.deepEqual(
+      compareLocaleCatalogToSource({
+        source,
+        locale: JSON.stringify({ a: "A", b: "B" }),
+      }),
+      { missing: [], extra: [] },
+    );
+
+    assert.deepEqual(
+      compareLocaleCatalogToSource({
+        source,
+        locale: JSON.stringify({ a: "A", c: "C" }),
+      }),
+      { missing: ["b"], extra: ["c"] },
+    );
+
+    assert.isNull(compareLocaleCatalogToSource({ source: "{", locale: "{}" }));
+    assert.isNull(compareLocaleCatalogToSource({ source, locale: "[]" }));
   });
 });
