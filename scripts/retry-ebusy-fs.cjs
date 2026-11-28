@@ -7,7 +7,7 @@ const { promisify } = require("node:util");
 const RETRY_DELAYS_MS = [
   250, 500, 750, 1000, 1500, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000,
 ];
-const RETRYABLE_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+const RETRYABLE_CODES = new Set(["EBUSY", "EPERM", "EACCES", "UNKNOWN"]);
 const STAGE_MARKER = "t3code-desktop-win-stage-";
 
 function isRetryable(err, targetPath) {
@@ -48,11 +48,15 @@ function wrapAsync(opName, original, targetPathsForArgs) {
   };
 }
 
+const origFspReadFile = fsp.readFile.bind(fsp);
+const origFspOpen = fsp.open.bind(fsp);
 const origFspWriteFile = fsp.writeFile.bind(fsp);
 const origFspRename = fsp.rename.bind(fsp);
 const origFspUnlink = fsp.unlink.bind(fsp);
 const origFspRm = fsp.rm.bind(fsp);
 
+fsp.readFile = wrapAsync("fsp.readFile", origFspReadFile, (args) => [args[0]]);
+fsp.open = wrapAsync("fsp.open", origFspOpen, (args) => [args[0]]);
 fsp.writeFile = wrapAsync("fsp.writeFile", origFspWriteFile, (args) => [args[0]]);
 fsp.rename = wrapAsync("fsp.rename", origFspRename, (args) => [args[0], args[1]]);
 fsp.unlink = wrapAsync("fsp.unlink", origFspUnlink, (args) => [args[0]]);
